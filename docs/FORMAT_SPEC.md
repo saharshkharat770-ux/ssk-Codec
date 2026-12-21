@@ -20,7 +20,7 @@ All multi-byte integer fields are **little-endian**. Every section is protected 
 |---:|---|---|---|
 | `0x00` | `4s` | `magic` | `"SSK\x01"` (`53 53 4B 01`) |
 | `0x04` | `u16` | `version` | `0x0100` (v1.0) |
-| `0x06` | `u16` | `flags` | `0x01` archival, `0x02` raw_frames, `0x04` shared_dict, `0x08` keyframe_index, `0x10` dedup_table, `0x20` streaming_finalized, `0x40` fast_crc32 (C/SIMD `zlib.crc32` ~17 GB/s; unset = legacy Castagnoli `CRC-32C`) |
+| `0x06` | `u16` | `flags` | `0x01` archival, `0x02` raw_frames, `0x04` shared_dict, `0x08` keyframe_index, `0x10` dedup_table, `0x20` streaming_finalized, `0x40` fast_crc32 (C/SIMD `zlib.crc32`), `0x80` merkle_sha256 (`SSKE` stores binary SHA-256 Merkle root over chunk digests for 200 GB+ streaming) |
 | `0x08` | `u32` | `profile` | `0=standard`, `1=advanced`, `2=maximum` |
 | `0x0C` | `u32` | `stream_count` | Number of logical streams |
 | `0x10` | `u64` | `original_size` | Exact byte count of original input |

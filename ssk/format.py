@@ -46,6 +46,7 @@ FLAG_HAS_KEYFRAME_INDEX = 0x0008
 FLAG_HAS_DEDUP_TABLE = 0x0010
 FLAG_STREAMING_FINALIZED = 0x0020
 FLAG_FAST_CRC32 = 0x0040  # Uses C/SIMD zlib.crc32 (~17 GB/s); unset = legacy Castagnoli CRC-32C
+FLAG_MERKLE_SHA256 = 0x0080  # SSKE holds binary SHA-256 Merkle root over chunk digests (200 GB+ safe)
 
 # Chunk flags
 CHUNK_KEYFRAME = 0x01
