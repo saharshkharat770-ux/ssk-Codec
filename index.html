@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SSK — Absolute Lossless Video Format &amp; Extreme-Speed Studio</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
-  <link rel="stylesheet" href="/assets/styles.css" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
   <header class="topbar">
@@ -48,11 +48,11 @@
   <main class="container">
     <!-- Live Hardware & Storage Telemetry Strip -->
     <div class="sys-strip">
-      <div class="sys-metric"><span class="sys-k">CPU Load</span><span class="sys-v" id="sysCpu">—</span></div>
-      <div class="sys-metric"><span class="sys-k">Memory</span><span class="sys-v" id="sysRam">—</span></div>
-      <div class="sys-metric"><span class="sys-k">SSD Available</span><span class="sys-v" id="sysDisk" style="color:var(--gold-bright)">—</span></div>
-      <div class="sys-metric"><span class="sys-k">Upload Policy</span><span class="sys-v" style="color:var(--emerald)">Uncapped</span></div>
-      <div class="sys-metric"><span class="sys-k">Transfer Layer</span><span class="sys-v" style="color:#c4bdfa">Range 206 · SHA</span></div>
+          <div class="sys-metric"><span class="sys-k">CPU Threads</span><span class="sys-v" id="sysCpu">—</span></div>
+      <div class="sys-metric"><span class="sys-k">Browser RAM</span><span class="sys-v" id="sysRam">—</span></div>
+      <div class="sys-metric"><span class="sys-k">Storage Quota</span><span class="sys-v" id="sysDisk" style="color:var(--gold-bright)">—</span></div>
+      <div class="sys-metric"><span class="sys-k">Execution</span><span class="sys-v" style="color:var(--emerald)">100% In-Browser</span></div>
+      <div class="sys-metric"><span class="sys-k">Integrity</span><span class="sys-v" style="color:#c4bdfa">CRC32 · SHA-256</span></div>
     </div>
 
     <!-- ══════════ VIEW 1: STUDIO (LUXURY HERO + UPLOAD + RESULTS) ══════════ -->
@@ -403,10 +403,10 @@ Invariant: Zero floating-point math → bit-exact across platforms.</pre>
       <div class="panel">
         <div class="panel-header">
           <div>
-            <h2>Turbo Multi-Size Streaming Throughput Benchmark</h2>
-            <div class="panel-sub">Real parallel chunked read → compress → CRC-32/SHA-256 → write → decode → verify across 10 MB, 50 MB &amp; 100 MB (mixed compressible + high-entropy payload).</div>
+            <h2>Turbo Multi-Size Browser Throughput Benchmark</h2>
+            <div class="panel-sub">Real native browser CompressionStream → SHA-256 → DecompressionStream → SHA-256 verify across 2 MB, 10 MB &amp; 25 MB directly on your device.</div>
           </div>
-          <button class="btn gold" id="runTurboBenchBtn" type="button">Run 10 / 50 / 100 MB Turbo Test</button>
+          <button class="btn gold" id="runTurboBenchBtn" type="button">Run 2 / 10 / 25 MB Turbo Test</button>
         </div>
         <div class="loading-bar" id="turboLoading">
           <div class="spinner"></div>
@@ -514,6 +514,6 @@ python cli.py inspect out.ssk</pre>
     <span class="mono">Operational guarantee: exact Decode(Encode(x)) == x · best verified output within configured profile.</span>
   </footer>
 
-  <script type="module" src="/assets/app.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>
