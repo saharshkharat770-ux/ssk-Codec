@@ -25,7 +25,7 @@ import {
   sha256Hex,
   shannonH0,
   streamEncodeFileInBrowser,
-} from "./ssk-engine.js";
+} from "./ssk-engine.js?v=20261222c";
 
 const state = {
   profile: "advanced",
@@ -763,7 +763,7 @@ function loadSystemMatrix() {
 // ── Boot ─────────────────────────────────────────────────────────────────────
 async function init() {
   initHeroCanvas();
-  document.getElementById("engineStatusPill").innerHTML = `<span class="dot-pulse"></span><span>IN-BROWSER ENGINE</span>`;
+  document.getElementById("engineStatusPill").innerHTML = `<span class="dot-pulse"></span><span>IN-BROWSER v2 · 200GB</span>`;
   await refreshTelemetry();
   renderSampleGrid();
   runMathLab();
