@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: ssk-codec-studio
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/system
+    envVars:
+      - key: SSK_STORAGE_DIR
+        value: /tmp/ssk_storage
