@@ -740,14 +740,10 @@ def api_benchmarks_latest(profile: str = Query("standard", pattern="^(standard|a
     return _BENCH_CACHE[profile]
 
 
-# Serve static frontend assets
+# Serve static frontend assets (supports both /assets/* and root-relative ./* for GitHub Pages parity)
 if WEB_DIR.exists():
     app.mount("/assets", StaticFiles(directory=str(WEB_DIR)), name="assets")
-
-
-@app.get("/")
-def serve_index() -> FileResponse:
-    return FileResponse(str(WEB_DIR / "index.html"), headers={"Cache-Control": "no-store"})
+    app.mount("/", StaticFiles(directory=str(WEB_DIR), html=True), name="webroot")
 
 
 if __name__ == "__main__":

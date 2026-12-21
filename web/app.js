@@ -1,21 +1,39 @@
-/* SSK Studio Luxury Client — Live Engine, Parallel Chunked Transfers, Streaming Downloads & Telemetry */
+/* SSK Studio — 100% Browser-Embedded Client (Zero Backend Required!)
+ * Works identically on GitHub Pages, localhost, and offline.
+ */
 
 import {
-  SSKTransferItem,
-  loadSavedSessions,
-  removeSavedSession,
-  streamingDownload,
-} from "/assets/transfer.js";
+  SAMPLE_CATALOG,
+  applyTransform,
+  buildDiffPreview,
+  compressPayload,
+  corruptTestBytes,
+  decodeSskArchival,
+  decodeSskRawFrames,
+  decompressPayload,
+  extractVideoFramesInBrowser,
+  generateSampleBinary,
+  generateSampleFrames,
+  inspectSskBytes,
+  invertTransform,
+  optimizeArchival,
+  optimizeRawFrames,
+  runBrowserBenchmarkSuite,
+  runBrowserTurboTest,
+  saveBytesDirectly,
+  sha256Hex,
+  shannonH0,
+} from "./ssk-engine.js";
 
 const state = {
   profile: "advanced",
   uploadMode: "archival",
   activeJob: null,
-  samples: [],
   activeSampleId: null,
   transfers: [],
   benchmarksLoaded: false,
   specLoaded: false,
+  samplePreviews: new Map(),
 };
 
 const fmtBytes = (n) => {
@@ -25,113 +43,64 @@ const fmtBytes = (n) => {
   if (abs < 1024) return `${sign}${abs.toLocaleString()} B`;
   if (abs < 1024 ** 2) return `${sign}${(abs / 1024).toFixed(2)} KB`;
   if (abs < 1024 ** 3) return `${sign}${(abs / 1024 ** 2).toFixed(2)} MB`;
-  if (abs < 1024 ** 4) return `${sign}${(abs / 1024 ** 3).toFixed(2)} GB`;
-  return `${sign}${(abs / 1024 ** 4).toFixed(2)} TB`;
-};
-
-const fmtEta = (sec) => {
-  if (sec === null || sec === undefined || !Number.isFinite(sec) || sec < 0) return "—";
-  if (sec < 60) return `${Math.ceil(sec)}s`;
-  const m = Math.floor(sec / 60);
-  const s = Math.ceil(sec % 60);
-  return m < 60 ? `${m}m ${s}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+  return `${sign}${(abs / 1024 ** 3).toFixed(2)} GB`;
 };
 
 const esc = (s) =>
-  String(s ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+  String(s ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
-// ── Ambient Lightweight Hero Canvas (Bitstream Convergence) ──────────────────
+// ── Ambient Canvas ───────────────────────────────────────────────────────────
 function initHeroCanvas() {
   const canvas = document.getElementById("heroCanvas");
-  if (!canvas || !canvas.getContext) return;
+  if (!canvas?.getContext) return;
   const ctx = canvas.getContext("2d");
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   let w = 0, h = 0;
-
   const resize = () => {
-    const rect = canvas.parentElement.getBoundingClientRect();
-    w = Math.max(1, rect.width);
-    h = Math.max(1, rect.height);
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
+    const r = canvas.parentElement.getBoundingClientRect();
+    w = Math.max(1, r.width); h = Math.max(1, r.height);
+    canvas.width = w * dpr; canvas.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
   resize();
   window.addEventListener("resize", resize);
-
-  const count = 42;
-  const particles = Array.from({ length: count }, (_, i) => ({
-    x: Math.random() * w,
-    y: Math.random() * h,
-    vx: 0.18 + Math.random() * 0.45,
+  const pts = Array.from({ length: 42 }, (_, i) => ({
+    x: Math.random() * w, y: Math.random() * h, vx: 0.18 + Math.random() * 0.45,
     r: 1 + Math.random() * 1.6,
     tone: i % 3 === 0 ? "rgba(201,169,110," : i % 3 === 1 ? "rgba(139,126,240," : "rgba(237,240,245,",
-    alpha: 0.16 + Math.random() * 0.32,
+    alpha: 0.16 + Math.random() * 0.3,
   }));
-
   const tick = () => {
     ctx.clearRect(0, 0, w, h);
-    // Subtle orbital focal arc
-    ctx.save();
-    ctx.strokeStyle = "rgba(201,169,110,0.08)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(w * 0.72, h * 0.48, Math.min(w, h) * 0.56, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.strokeStyle = "rgba(201,169,110,0.08)"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(w * 0.72, h * 0.48, Math.min(w, h) * 0.56, 0, Math.PI * 2); ctx.stroke();
     ctx.strokeStyle = "rgba(139,126,240,0.06)";
-    ctx.beginPath();
-    ctx.arc(w * 0.72, h * 0.48, Math.min(w, h) * 0.38, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-
-    for (const p of particles) {
+    ctx.beginPath(); ctx.arc(w * 0.72, h * 0.48, Math.min(w, h) * 0.38, 0, Math.PI * 2); ctx.stroke();
+    for (const p of pts) {
       p.x += p.vx;
-      if (p.x > w + 20) {
-        p.x = -20;
-        p.y = Math.random() * h;
-      }
+      if (p.x > w + 20) { p.x = -20; p.y = Math.random() * h; }
       ctx.fillStyle = `${p.tone}${p.alpha})`;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
     }
     requestAnimationFrame(tick);
   };
-  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    requestAnimationFrame(tick);
-  }
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) requestAnimationFrame(tick);
 }
 
 // ── Navigation ───────────────────────────────────────────────────────────────
 function switchView(name) {
-  document.querySelectorAll(".nav-tab").forEach((b) => {
-    b.classList.toggle("active", b.dataset.view === name);
-  });
-  document.querySelectorAll(".view").forEach((v) => {
-    v.classList.toggle("active", v.id === `view-${name}`);
-  });
+  document.querySelectorAll(".nav-tab").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
+  document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
   if (name === "benchmarks" && !state.benchmarksLoaded) loadBenchmarks(false);
   if (name === "spec" && !state.specLoaded) loadSystemMatrix();
-  if (name === "inspector" && state.activeJob?.inspection) {
-    renderInspector(state.activeJob.inspection, state.activeJob.download_url, state.activeJob.decoded_url);
-  }
+  if (name === "inspector" && state.activeJob?.inspection) renderInspector(state.activeJob.inspection, state.activeJob);
   if (name === "transfers") renderTransfers();
 }
 
-document.querySelectorAll(".nav-tab").forEach((btn) => {
-  btn.addEventListener("click", () => switchView(btn.dataset.view));
-});
-document.getElementById("brandHomeLink")?.addEventListener("click", (e) => {
-  e.preventDefault();
-  switchView("studio");
-});
+document.querySelectorAll(".nav-tab").forEach((btn) => btn.addEventListener("click", () => switchView(btn.dataset.view)));
+document.getElementById("brandHomeLink")?.addEventListener("click", (e) => { e.preventDefault(); switchView("studio"); });
 document.getElementById("viewAllTransfersBtn")?.addEventListener("click", () => switchView("transfers"));
 
-// ── Segmented Controls ───────────────────────────────────────────────────────
 document.querySelectorAll("#profileGroup .seg-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     state.profile = btn.dataset.profile;
@@ -145,272 +114,182 @@ document.querySelectorAll("#uploadModeGroup .seg-btn").forEach((btn) => {
   });
 });
 
-// ── Live System Metrics Polling ──────────────────────────────────────────────
-async function refreshMetrics() {
-  try {
-    const res = await fetch("/api/system/metrics");
-    const m = await res.json();
-    document.getElementById("sysCpu").textContent = `${m.cpu_pct.toFixed(1)}%`;
-    document.getElementById("sysRam").textContent = m.ram_total_bytes
-      ? `${fmtBytes(m.ram_used_bytes)} (${m.ram_pct.toFixed(0)}%)`
-      : "—";
-    document.getElementById("sysDisk").textContent = `${fmtBytes(m.disk_free_bytes)} free`;
-  } catch {
-    /* ignore */
+// ── Direct Browser Hardware Telemetry ────────────────────────────────────────
+async function refreshTelemetry() {
+  const threads = navigator.hardwareConcurrency || 1;
+  document.getElementById("sysCpu").textContent = `${threads} Threads`;
+  document.getElementById("sysRam").textContent = navigator.deviceMemory ? `~${navigator.deviceMemory} GB Hint` : "Browser Managed";
+  if (navigator.storage?.estimate) {
+    try {
+      const est = await navigator.storage.estimate();
+      const free = Math.max(0, (est.quota || 0) - (est.usage || 0));
+      document.getElementById("sysDisk").textContent = `${fmtBytes(free)} quota`;
+    } catch {
+      document.getElementById("sysDisk").textContent = "Local Disk API";
+    }
+  } else {
+    document.getElementById("sysDisk").textContent = "Direct Disk";
   }
 }
 
-// ── Initialize Studio ────────────────────────────────────────────────────────
-async function init() {
-  initHeroCanvas();
-  document.getElementById("txFsSupport").textContent =
-    typeof window.showSaveFilePicker === "function" ? "FS Access + Range" : "Stream Fallback";
-
-  try {
-    const sysRes = await fetch("/api/system");
-    const sys = await sysRes.json();
-    document.getElementById("engineStatusPill").innerHTML =
-      `<span class="dot-pulse"></span><span>ZSTD ${esc(sys.zstd_version)} · ${sys.cpu_count}T</span>`;
-  } catch {
-    const p = document.getElementById("engineStatusPill");
-    p.style.color = "var(--crimson)";
-    p.textContent = "ENGINE OFFLINE";
-  }
-
-  refreshMetrics();
-  setInterval(refreshMetrics, 3000);
-  renderSavedResumeBanner();
-
-  const sRes = await fetch("/api/samples");
-  const sData = await sRes.json();
-  state.samples = sData.samples || [];
-  renderSampleGrid();
-  await runSample("animation_ui_raw");
-}
-
-function renderSavedResumeBanner() {
-  const saved = loadSavedSessions();
-  document.getElementById("txSavedCount").textContent = String(saved.length);
-  const banner = document.getElementById("resumeBanner");
-  if (!saved.length) {
-    banner.classList.add("hidden");
-    return;
-  }
-  const latest = saved[0];
-  banner.classList.remove("hidden");
-  banner.innerHTML = `
-    <div class="panel-header" style="margin:0">
-      <div>
-        <div class="badge gold" style="margin-bottom:6px">RESUMABLE SESSION DETECTED</div>
-        <div style="font-size:13.5px;color:var(--platinum)">
-          <strong>${esc(latest.filename)}</strong> (${fmtBytes(latest.fileSize)}) had ${latest.completedCount}/${latest.totalChunks} verified chunks. Re-select the exact file to resume instantly without re-uploading completed chunks.
-        </div>
-      </div>
-      <div style="display:flex;gap:8px">
-        <button class="btn gold sm" id="resumePickBtn" type="button">Re-select File to Resume</button>
-        <button class="btn sm" id="dismissSavedBtn" type="button">Dismiss</button>
-      </div>
-    </div>`;
-  document.getElementById("resumePickBtn").onclick = () => document.getElementById("fileInput").click();
-  document.getElementById("dismissSavedBtn").onclick = () => {
-    removeSavedSession(latest.sessionId);
-    renderSavedResumeBanner();
-  };
-}
-
-// ── File Upload Vault (Parallel Multipart Chunked Engine) ────────────────────
-const vault = document.getElementById("uploadVault");
-const vaultDrop = document.getElementById("vaultDrop");
-const fileInput = document.getElementById("fileInput");
-
-vaultDrop.addEventListener("click", (e) => {
-  if (e.target.id !== "browseBtn") fileInput.click();
-});
-document.getElementById("browseBtn").addEventListener("click", (e) => {
-  e.stopPropagation();
-  fileInput.click();
-});
-document.getElementById("transferAddFilesBtn").addEventListener("click", () => fileInput.click());
-
-fileInput.addEventListener("change", () => {
-  if (fileInput.files?.length) enqueueFiles(fileInput.files);
-  fileInput.value = "";
-});
-
-["dragenter", "dragover"].forEach((ev) => {
-  vault.addEventListener(ev, (e) => {
-    e.preventDefault();
-    vault.classList.add("dragover");
-  });
-});
-["dragleave", "drop"].forEach((ev) => {
-  vault.addEventListener(ev, (e) => {
-    e.preventDefault();
-    vault.classList.remove("dragover");
-  });
-});
-vault.addEventListener("drop", (e) => {
-  if (e.dataTransfer?.files?.length) enqueueFiles(e.dataTransfer.files);
-});
-
-function enqueueFiles(fileList) {
-  for (const file of Array.from(fileList)) {
-    const item = new SSKTransferItem(
-      file,
-      state.uploadMode,
-      state.profile,
-      () => renderTransfers(),
-      (result) => {
-        state.activeJob = result;
-        renderSavedResumeBanner();
-        renderResults(result);
-        renderTransfers();
-      }
-    );
-    state.transfers.unshift(item);
-    item.start();
-  }
-  renderTransfers();
-}
-
-function progressRingSvg(pct, status) {
-  const r = 19;
-  const c = 2 * Math.PI * r;
-  const offset = c * (1 - Math.max(0, Math.min(100, pct)) / 100);
-  const stroke =
-    status === "completed" ? "#22c58b" : status === "failed" ? "#e55c6c" : status === "paused" ? "#e6a93c" : "#e6cca0";
-  return `<svg class="tx-ring" viewBox="0 0 48 48">
-    <circle cx="24" cy="24" r="${r}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="3"/>
-    <circle cx="24" cy="24" r="${r}" fill="none" stroke="${stroke}" stroke-width="3" stroke-linecap="round"
-      stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}" transform="rotate(-90 24 24)"/>
-    <text x="24" y="27.5" text-anchor="middle" fill="#edf0f5" font-family="monospace" font-size="9.5" font-weight="700">${Math.round(pct)}%</text>
-  </svg>`;
-}
-
-function renderTransferCard(tx) {
-  const uploaded = tx.getUploadedBytes();
-  const total = tx.file.size;
-  let pct = total > 0 ? (uploaded / total) * 100 : 0;
-  if (tx.status === "processing" && tx.processProgress?.pct) {
-    pct = Math.max(pct, tx.processProgress.pct);
-  }
-  if (tx.status === "completed") pct = 100;
-  const rem = Math.max(0, total - uploaded);
-  const badgeCls =
-    tx.status === "completed" ? "emerald" : tx.status === "failed" ? "crimson" : tx.status === "paused" ? "amber" : tx.status === "processing" ? "violet" : "gold";
-
-  const actions = [];
-  if (tx.status === "uploading") actions.push(`<button class="btn sm" data-tx-act="pause" data-tx="${tx.id}">Pause</button>`);
-  if (tx.status === "paused" || tx.status === "failed") actions.push(`<button class="btn gold sm" data-tx-act="resume" data-tx="${tx.id}">Resume</button>`);
-  if (tx.status === "uploading" || tx.status === "paused" || tx.status === "failed") {
-    actions.push(`<button class="btn danger sm" data-tx-act="cancel" data-tx="${tx.id}">Cancel</button>`);
-  }
-  if (tx.status === "completed" && tx.result) {
-    actions.push(`<button class="btn emerald sm" data-tx-act="view" data-tx="${tx.id}">View Result</button>`);
-    actions.push(`<button class="btn gold sm" data-tx-act="dl" data-tx="${tx.id}">Download .ssk</button>`);
-  }
-
-  return `
-    <div class="transfer-card">
-      <div class="tx-top">
-        <div class="tx-identity">
-          ${progressRingSvg(pct, tx.status)}
-          <div>
-            <div class="tx-name">${esc(tx.file.name)} ${tx.resumed ? `<span class="badge gold">RESUMED</span>` : ""}</div>
-            <div class="tx-sub">${esc(tx.phaseLabel)} · ${esc(tx.mode)} · ${esc(tx.profile)}</div>
-          </div>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span class="badge ${badgeCls}">${esc(tx.status)}</span>
-          ${actions.join("")}
-        </div>
-      </div>
-      <div class="tx-bar-wrap"><div class="tx-bar-fill ${tx.status === "completed" ? "done" : ""}" style="width:${pct.toFixed(1)}%"></div></div>
-      <div class="tx-metrics">
-        <div class="tx-m"><div class="tx-m-k">Transferred</div><div class="tx-m-v">${fmtBytes(uploaded)} / ${fmtBytes(total)}</div></div>
-        <div class="tx-m"><div class="tx-m-k">Remaining</div><div class="tx-m-v">${fmtBytes(rem)}</div></div>
-        <div class="tx-m"><div class="tx-m-k">Wire / Avg Speed</div><div class="tx-m-v" style="color:var(--gold-bright)">${tx.curSpeedMbps.toFixed(2)} / ${tx.avgSpeedMbps.toFixed(2)} MB/s</div></div>
-        <div class="tx-m"><div class="tx-m-k">Chunks</div><div class="tx-m-v">${tx.completedSet.size}/${tx.totalChunks} (${tx.activeChunks} active)</div></div>
-        <div class="tx-m"><div class="tx-m-k">Concurrency / RTT</div><div class="tx-m-v">${tx.concurrency}× · ${tx.rttMs} ms · ${fmtBytes(tx.chunkSize)}</div></div>
-        <div class="tx-m"><div class="tx-m-k">ETA / Retries</div><div class="tx-m-v">${tx.status === "completed" ? "Done" : fmtEta(tx.etaSec)} · ${tx.failedAttempts} retry</div></div>
-      </div>
-    </div>`;
-}
-
-function bindTransferActions(container) {
-  container.querySelectorAll("[data-tx-act]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const tx = state.transfers.find((t) => t.id === btn.dataset.tx);
-      if (!tx) return;
-      const act = btn.dataset.txAct;
-      if (act === "pause") tx.pause();
-      else if (act === "resume") tx.resume();
-      else if (act === "cancel") tx.cancel();
-      else if (act === "view" && tx.result) {
-        state.activeJob = tx.result;
-        renderResults(tx.result);
-        switchView("studio");
-        document.getElementById("resultsWrap").scrollIntoView({ behavior: "smooth" });
-      } else if (act === "dl" && tx.result?.download_url) {
-        launchDownload(tx.result.download_url, tx.result.output_filename || `${tx.file.name}.ssk`);
-      }
-    });
-  });
-}
-
-function renderTransfers() {
-  const active = state.transfers.filter((t) => ["initializing", "uploading", "processing"].includes(t.status));
-  const aggSpeed = active.reduce((s, t) => s + t.curSpeedMbps, 0);
-  document.getElementById("txAggActive").textContent = String(active.length);
-  document.getElementById("txAggSpeed").textContent = `${aggSpeed.toFixed(2)} MB/s`;
-  document.getElementById("txSavedCount").textContent = String(loadSavedSessions().length);
-
-  const inlinePanel = document.getElementById("inlineTransferPanel");
-  const inlineList = document.getElementById("inlineTransferList");
-  const fullList = document.getElementById("fullTransferList");
-
-  if (!state.transfers.length) {
-    inlinePanel.classList.add("hidden");
-    return;
-  }
-  inlinePanel.classList.remove("hidden");
-  inlineList.innerHTML = state.transfers.slice(0, 3).map(renderTransferCard).join("");
-  fullList.innerHTML = state.transfers.map(renderTransferCard).join("");
-  bindTransferActions(inlineList);
-  bindTransferActions(fullList);
-}
-
-// ── Streaming Download Helper ────────────────────────────────────────────────
-async function launchDownload(url, filename) {
+// ── Direct-to-Disk Save Helper (FS Access API + Fallback) ────────────────────
+async function saveWithProgress(bytes, filename) {
   const panel = document.getElementById("dlProgressPanel");
   const bar = document.getElementById("dlBar");
   const nameEl = document.getElementById("dlName");
   const metaEl = document.getElementById("dlMeta");
   const methodEl = document.getElementById("dlMethod");
   panel.classList.remove("hidden");
-  nameEl.textContent = `Downloading ${filename}`;
-  metaEl.textContent = "Probing HTTP Range 206 & File System Access API…";
-  bar.style.width = "0%";
-  try {
-    const res = await streamingDownload(url, filename, (p) => {
-      const pct = p.total > 0 ? Math.min(100, (p.downloaded / p.total) * 100) : 100;
-      bar.style.width = `${pct.toFixed(1)}%`;
-      methodEl.textContent = p.method;
-      metaEl.textContent = `${fmtBytes(p.downloaded)} / ${fmtBytes(p.total)} · ${p.speedMbps.toFixed(2)} MB/s`;
-    });
-    if (res?.cancelled) {
-      metaEl.textContent = "Save dialog cancelled.";
-    } else {
-      bar.style.width = "100%";
-      bar.classList.add("done");
-      metaEl.textContent = `Complete (${fmtBytes(res?.bytes || 0)}) · ${res?.method}`;
+  nameEl.textContent = `Saving ${filename}`;
+  const t0 = performance.now();
+
+  if (typeof window.showSaveFilePicker === "function") {
+    try {
+      const handle = await window.showSaveFilePicker({ suggestedName: filename });
+      const w = await handle.createWritable();
+      methodEl.textContent = "FS Access Direct";
+      const step = 4 * 1024 * 1024;
+      for (let off = 0; off < bytes.length; off += step) {
+        const end = Math.min(bytes.length, off + step);
+        await w.write(bytes.subarray(off, end));
+        const pct = (end / Math.max(1, bytes.length)) * 100;
+        bar.style.width = `${pct.toFixed(1)}%`;
+        metaEl.textContent = `${fmtBytes(end)} / ${fmtBytes(bytes.length)}`;
+      }
+      await w.close();
+      bar.style.width = "100%"; bar.classList.add("done");
+      const dt = Math.max(0.001, (performance.now() - t0) / 1000);
+      metaEl.textContent = `Saved ${fmtBytes(bytes.length)} directly to disk · ${(bytes.length / 1e6 / dt).toFixed(1)} MB/s`;
+      return;
+    } catch (err) {
+      if (err.name === "AbortError") { metaEl.textContent = "Save cancelled."; return; }
     }
-  } catch (err) {
-    metaEl.textContent = `Download error: ${err.message}`;
+  }
+  methodEl.textContent = "Blob Stream Fallback";
+  saveBytesDirectly(bytes, filename);
+  bar.style.width = "100%"; bar.classList.add("done");
+  metaEl.textContent = `Downloaded ${fmtBytes(bytes.length)} cleanly from browser memory.`;
+}
+
+// ── File Upload / Processing Queue (100% Local in Browser!) ──────────────────
+const vault = document.getElementById("uploadVault");
+const vaultDrop = document.getElementById("vaultDrop");
+const fileInput = document.getElementById("fileInput");
+
+vaultDrop.addEventListener("click", (e) => { if (e.target.id !== "browseBtn") fileInput.click(); });
+document.getElementById("browseBtn").addEventListener("click", (e) => { e.stopPropagation(); fileInput.click(); });
+document.getElementById("transferAddFilesBtn").addEventListener("click", () => fileInput.click());
+fileInput.addEventListener("change", () => { if (fileInput.files?.length) enqueueFiles(fileInput.files); fileInput.value = ""; });
+
+["dragenter", "dragover"].forEach((ev) => vault.addEventListener(ev, (e) => { e.preventDefault(); vault.classList.add("dragover"); }));
+["dragleave", "drop"].forEach((ev) => vault.addEventListener(ev, (e) => { e.preventDefault(); vault.classList.remove("dragover"); }));
+vault.addEventListener("drop", (e) => { if (e.dataTransfer?.files?.length) enqueueFiles(e.dataTransfer.files); });
+
+async function enqueueFiles(fileList) {
+  for (const file of Array.from(fileList)) {
+    const job = {
+      id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: file.name, size: file.size, mode: state.uploadMode, profile: state.profile,
+      status: "processing", pct: 0, speedMbps: 0, phase: "Reading file directly in browser…", result: null, error: null,
+    };
+    state.transfers.unshift(job);
+    renderTransfers();
+
+    (async () => {
+      const t0 = performance.now();
+      try {
+        let res;
+        if (job.mode === "raw_frames") {
+          job.phase = "Decoding video frames via HTML5 <video>/<canvas>…"; renderTransfers();
+          const { frames, w, h, fps, previews } = await extractVideoFramesInBrowser(file, 12, 256);
+          job.pct = 45; job.phase = "Optimizing SSK-APT Spatial + Solid-GOP…"; renderTransfers();
+          res = await optimizeRawFrames(frames, w, h, fps, file.name, job.profile);
+          res.frame_previews = previews;
+          if (frames.length >= 2) res.temporal_diff_preview = buildDiffPreview(frames[0], frames[1], w, h);
+        } else {
+          // Stream-read File into Uint8Array with live progress feedback
+          const reader = file.stream().getReader();
+          const chunks = []; let read = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(value); read += value.byteLength;
+            const dt = Math.max(0.01, (performance.now() - t0) / 1000);
+            job.pct = Math.min(60, (read / Math.max(1, file.size)) * 60);
+            job.speedMbps = (read / 1e6) / dt;
+            job.phase = `Streaming locally: ${fmtBytes(read)} / ${fmtBytes(file.size)}`;
+            renderTransfers();
+          }
+          const buf = new Uint8Array(read);
+          let off = 0; for (const c of chunks) { buf.set(c, off); off += c.length; }
+          job.pct = 75; job.phase = `Running SSK ${job.profile.toUpperCase()} optimizer & SHA-256 verify…`; renderTransfers();
+          res = await optimizeArchival(buf, file.name, job.profile);
+        }
+        job.status = "completed"; job.pct = 100;
+        job.speedMbps = (file.size / 1e6) / Math.max(0.001, (performance.now() - t0) / 1000);
+        job.phase = res.strict_smaller_accepted ? `Verified · saved ${res.winner.saving_pct.toFixed(2)}%` : "Verified lossless · refused ≥ original";
+        job.result = res;
+        state.activeJob = res;
+        renderResults(res);
+      } catch (err) {
+        job.status = "failed"; job.error = err.message; job.phase = err.message;
+      }
+      renderTransfers();
+    })();
   }
 }
 
-// ── Samples & Live Studio Results ────────────────────────────────────────────
+function renderTransfers() {
+  const active = state.transfers.filter((t) => t.status === "processing");
+  const agg = active.reduce((s, t) => s + t.speedMbps, 0);
+  document.getElementById("txAggActive").textContent = String(active.length);
+  document.getElementById("txAggSpeed").textContent = `${agg.toFixed(1)} MB/s`;
+  document.getElementById("txFsSupport").textContent = typeof window.showSaveFilePicker === "function" ? "FS Access Direct" : "Blob Stream";
+  document.getElementById("txSavedCount").textContent = "0 (Local)";
+
+  const inlinePanel = document.getElementById("inlineTransferPanel");
+  const inlineList = document.getElementById("inlineTransferList");
+  const fullList = document.getElementById("fullTransferList");
+  if (!state.transfers.length) { inlinePanel.classList.add("hidden"); return; }
+
+  const card = (t) => {
+    const cls = t.status === "completed" ? "emerald" : t.status === "failed" ? "crimson" : "gold";
+    return `<div class="transfer-card">
+      <div class="tx-top">
+        <div><div class="tx-name">${esc(t.name)}</div><div class="tx-sub">${esc(t.phase)} · ${esc(t.mode)} · ${esc(t.profile)}</div></div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="badge ${cls}">${esc(t.status)}</span>
+          ${t.result ? `<button class="btn emerald sm" data-vjob="${t.id}">View</button><button class="btn gold sm" data-djob="${t.id}">Save .ssk</button>` : ""}
+        </div>
+      </div>
+      <div class="tx-bar-wrap"><div class="tx-bar-fill ${t.status === "completed" ? "done" : ""}" style="width:${t.pct.toFixed(1)}%"></div></div>
+      <div class="tx-metrics">
+        <div class="tx-m"><div class="tx-m-k">File Size</div><div class="tx-m-v">${fmtBytes(t.size)}</div></div>
+        <div class="tx-m"><div class="tx-m-k">Speed</div><div class="tx-m-v" style="color:var(--gold-bright)">${t.speedMbps.toFixed(1)} MB/s</div></div>
+        <div class="tx-m"><div class="tx-m-k">Runtime</div><div class="tx-m-v">Zero-Server JS</div></div>
+        <div class="tx-m"><div class="tx-m-k">Compression</div><div class="tx-m-v">${t.result?.winner ? t.result.winner.compression_ratio.toFixed(2) + "×" : "—"}</div></div>
+        <div class="tx-m"><div class="tx-m-k">Output .ssk</div><div class="tx-m-v">${t.result?.winner ? fmtBytes(t.result.winner.ssk_size) : "—"}</div></div>
+        <div class="tx-m"><div class="tx-m-k">SHA-256</div><div class="tx-m-v" style="color:var(--emerald)">${t.result?.strict_lossless_verified ? "EXACT" : "—"}</div></div>
+      </div>
+    </div>`;
+  };
+  inlinePanel.classList.remove("hidden");
+  inlineList.innerHTML = state.transfers.slice(0, 3).map(card).join("");
+  fullList.innerHTML = state.transfers.map(card).join("");
+  const bind = (root) => {
+    root.querySelectorAll("[data-vjob]").forEach((b) => b.onclick = () => {
+      const tx = state.transfers.find((x) => x.id === b.dataset.vjob);
+      if (tx?.result) { state.activeJob = tx.result; renderResults(tx.result); switchView("studio"); }
+    });
+    root.querySelectorAll("[data-djob]").forEach((b) => b.onclick = () => {
+      const tx = state.transfers.find((x) => x.id === b.dataset.djob);
+      if (tx?.result?.ssk_bytes) saveWithProgress(tx.result.ssk_bytes, tx.result.output_filename);
+    });
+  };
+  bind(inlineList); bind(fullList);
+}
+
+// ── Live Samples ─────────────────────────────────────────────────────────────
 function setWbLoading(active, msg = "") {
   const el = document.getElementById("workbenchLoading");
   el.classList.toggle("active", active);
@@ -419,41 +298,46 @@ function setWbLoading(active, msg = "") {
 
 function renderSampleGrid() {
   const grid = document.getElementById("sampleGrid");
-  grid.innerHTML = state.samples
-    .map((s) => {
-      const badgeCls =
-        s.badge === "Refusal Gate" ? "amber" : s.badge === "Extreme Gain" || s.badge === "High Gain" ? "emerald" : s.badge === "Stress Test" ? "crimson" : "violet";
-      const thumb =
-        s.mode === "raw_frames"
-          ? `<img class="sample-thumb" src="/api/sample/${esc(s.id)}/preview.png" alt="${esc(s.title)}" loading="lazy" />`
-          : `<div class="sample-thumb" style="display:grid;place-items:center;font-family:var(--font-mono);font-size:10.5px;color:var(--gold);letter-spacing:0.1em">BINARY ARCHIVAL</div>`;
-      return `
-        <button class="sample-card ${state.activeSampleId === s.id ? "active" : ""}" data-sample="${esc(s.id)}">
-          ${thumb}
-          <div class="sample-top"><span class="sample-title">${esc(s.title)}</span><span class="badge ${badgeCls}">${esc(s.badge)}</span></div>
-          <div class="sample-spec">${esc(s.spec)}</div>
-          <div class="sample-desc">${esc(s.description)}</div>
-        </button>`;
-    })
-    .join("");
-  grid.querySelectorAll(".sample-card").forEach((c) => {
-    c.addEventListener("click", () => runSample(c.dataset.sample));
-  });
+  grid.innerHTML = SAMPLE_CATALOG.map((s) => {
+    const badgeCls = s.badge === "Refusal Gate" ? "amber" : (s.badge === "Extreme Gain" || s.badge === "High Gain") ? "emerald" : s.badge === "Stress Test" ? "crimson" : "violet";
+    let thumb = `<div class="sample-thumb" style="display:grid;place-items:center;font-family:var(--font-mono);font-size:10.5px;color:var(--gold);letter-spacing:0.1em">BINARY ARCHIVAL</div>`;
+    if (s.mode === "raw_frames") {
+      if (!state.samplePreviews.has(s.id)) {
+        const g = generateSampleFrames(s.id);
+        state.samplePreviews.set(s.id, g.previews[1] || g.previews[0]);
+      }
+      thumb = `<img class="sample-thumb" src="${state.samplePreviews.get(s.id)}" alt="${esc(s.title)}" />`;
+    }
+    return `<button class="sample-card ${state.activeSampleId === s.id ? "active" : ""}" data-sample="${esc(s.id)}">
+      ${thumb}
+      <div class="sample-top"><span class="sample-title">${esc(s.title)}</span><span class="badge ${badgeCls}">${esc(s.badge)}</span></div>
+      <div class="sample-spec">${esc(s.spec)}</div>
+      <div class="sample-desc">${esc(s.description)}</div>
+    </button>`;
+  }).join("");
+  grid.querySelectorAll(".sample-card").forEach((c) => c.addEventListener("click", () => runSample(c.dataset.sample)));
 }
 
 async function runSample(sampleId) {
   state.activeSampleId = sampleId;
   renderSampleGrid();
-  setWbLoading(true, `Optimizing "${sampleId}" (${state.profile.toUpperCase()}) with SHA-256 verification…`);
+  setWbLoading(true, `Running embedded browser SSK engine on "${sampleId}" (${state.profile.toUpperCase()})…`);
   document.getElementById("corruptResult").classList.add("hidden");
+  await new Promise((r) => setTimeout(r, 15));
   try {
-    const res = await fetch(`/api/sample/${encodeURIComponent(sampleId)}/encode?profile=${encodeURIComponent(state.profile)}`, { method: "POST" });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Optimization failed");
-    state.activeJob = data;
-    renderResults(data);
-  } catch (err) {
-    alert("Error: " + err.message);
+    const meta = SAMPLE_CATALOG.find((s) => s.id === sampleId);
+    let res;
+    if (meta.mode === "raw_frames") {
+      const { frames, w, h, fps, filename, previews } = generateSampleFrames(sampleId);
+      res = await optimizeRawFrames(frames, w, h, fps, filename, state.profile);
+      res.frame_previews = previews;
+      res.temporal_diff_preview = buildDiffPreview(frames[0], frames[1], w, h);
+    } else {
+      const { data, filename } = generateSampleBinary(sampleId);
+      res = await optimizeArchival(data, filename, state.profile);
+    }
+    state.activeJob = res;
+    renderResults(res);
   } finally {
     setWbLoading(false);
   }
@@ -469,12 +353,11 @@ function renderResults(data) {
   const saved = win ? win.bytes_saved : 0;
   const overhead = win ? win.overhead_bytes : 0;
 
-  // Luxury Side-by-Side Comparison Showcase
   document.getElementById("compareHero").innerHTML = `
     <div>
       <div class="compare-side-label">ORIGINAL SOURCE · ${esc(data.filename)}</div>
       <div class="compare-size">${origSz.toLocaleString()} <span style="font-size:13px;color:var(--mist)">B</span></div>
-      <div class="mono" style="font-size:11.5px;color:var(--silver)">${fmtBytes(origSz)} · ${esc(data.mode)}</div>
+      <div class="mono" style="font-size:11.5px;color:var(--silver)">${fmtBytes(origSz)} · ${esc(data.mode)} · IN-BROWSER</div>
     </div>
     <div class="compare-arrow">
       ${win ? `${win.compression_ratio.toFixed(2)}×` : "—"}<br/>
@@ -488,18 +371,24 @@ function renderResults(data) {
 
   const banner = document.getElementById("verdictBanner");
   banner.className = `verdict ${accepted ? "accepted" : "rejected"}`;
-  document.getElementById("verdictTitle").textContent = accepted
-    ? `ACCEPTED · ZERO-LOSS VERIFIED & STRICTLY SMALLER (${data.mode.toUpperCase()})`
-    : `REFUSED · NO SMALLER LOSSLESS REPRESENTATION FOUND`;
+  document.getElementById("verdictTitle").textContent = accepted ? `ACCEPTED · ZERO-LOSS VERIFIED (${data.mode.toUpperCase()})` : `REFUSED · NO SMALLER LOSSLESS REPRESENTATION FOUND`;
   document.getElementById("verdictMsg").textContent = data.status_message;
 
   const dlSsk = document.getElementById("downloadSskBtn");
   const dlDec = document.getElementById("downloadDecodedBtn");
-  dlSsk.textContent = accepted ? "Stream Download .ssk" : "Download .ssk (Larger)";
-  dlSsk.onclick = () => launchDownload(data.download_url, data.output_filename || `${data.filename}.ssk`);
-  dlDec.onclick = () => launchDownload(data.decoded_url, data.filename);
+  dlSsk.textContent = accepted ? "Save .ssk to Disk" : "Save .ssk (Larger)";
+  dlSsk.onclick = () => data.ssk_bytes && saveWithProgress(data.ssk_bytes, data.output_filename);
+  dlDec.onclick = () => data.decoded_bytes && saveWithProgress(data.decoded_bytes, data.filename);
 
-  document.getElementById("corruptTestBtn").onclick = () => runCorruptTest(data);
+  document.getElementById("corruptTestBtn").onclick = () => {
+    const d = corruptTestBytes(data.ssk_bytes, "payload");
+    const el = document.getElementById("corruptResult");
+    el.classList.remove("hidden");
+    el.innerHTML = `<div class="verdict ${d.corruption_detected ? "accepted" : "rejected"}" style="margin:0"><div>
+      <div class="verdict-title">${d.corruption_detected ? "PASS · 1-BIT CORRUPTION DETECTED & REJECTED" : "ALERT · NOT DETECTED"}</div>
+      <div class="verdict-msg mono" style="font-size:12px">Flipped 1 bit at offset ${esc(d.flipped_offset)} (${esc(d.before_hex)} → ${esc(d.after_hex)}) · "${esc(d.error_reported)}"</div>
+    </div></div>`;
+  };
   document.getElementById("openInspectorBtn").onclick = () => switchView("inspector");
 
   document.getElementById("kpiGrid").innerHTML = `
@@ -507,140 +396,89 @@ function renderResults(data) {
     <div class="kpi"><div class="kpi-label">Total .ssk Size</div><div class="kpi-value" style="color:${accepted ? "var(--gold-bright)" : "var(--amber)"}">${sskSz.toLocaleString()}</div><div class="kpi-sub">incl. ${overhead.toLocaleString()} B overhead</div></div>
     <div class="kpi"><div class="kpi-label">Ratio</div><div class="kpi-value" style="color:#c4bdfa">${win ? win.compression_ratio.toFixed(3) : "—"}×</div><div class="kpi-sub">orig / total .ssk</div></div>
     <div class="kpi"><div class="kpi-label">Storage Saved</div><div class="kpi-value" style="color:${saved > 0 ? "var(--emerald)" : "var(--amber)"}">${win ? (win.saving_pct >= 0 ? "+" : "") + win.saving_pct.toFixed(2) + "%" : "—"}</div><div class="kpi-sub">${fmtBytes(Math.abs(saved))} ${saved >= 0 ? "saved" : "bloated"}</div></div>
-    <div class="kpi"><div class="kpi-label">Search Budget</div><div class="kpi-value">${data.verified_candidates}/${data.total_candidates}</div><div class="kpi-sub">${(data.optimization_ms || 0).toFixed(0)} ms${data.pruned_candidates ? ` · ${data.pruned_candidates} pruned` : ""}</div></div>
-    <div class="kpi"><div class="kpi-label">Winner Codec</div><div class="kpi-value" style="font-size:13px">${esc(win ? win.codec : "—")}</div><div class="kpi-sub">${esc(win ? win.transform : "—")}</div></div>
-  `;
+    <div class="kpi"><div class="kpi-label">Search Budget</div><div class="kpi-value">${data.verified_candidates}/${data.total_candidates}</div><div class="kpi-sub">${data.optimization_ms.toFixed(0)} ms${data.pruned_candidates ? ` · ${data.pruned_candidates} pruned` : ""}</div></div>
+    <div class="kpi"><div class="kpi-label">Winner Codec</div><div class="kpi-value" style="font-size:13px">${esc(win?.codec || "—")}</div><div class="kpi-sub">${esc(win?.transform || "—")}</div></div>`;
 
   const stPanel = document.getElementById("stageTelemetryPanel");
   if (data.stages) {
     stPanel.classList.remove("hidden");
-    document.getElementById("stageWorkerBadge").textContent = `${data.workers_used || 1}T PARALLEL · ${data.pruned_candidates || 0} PRUNED`;
+    document.getElementById("stageWorkerBadge").textContent = `IN-BROWSER ENGINE · ${data.pruned_candidates || 0} PRUNED`;
     document.getElementById("stageMetricsGrid").innerHTML = `
-      <div class="tx-m"><div class="tx-m-k">Analyze</div><div class="tx-m-v">${(data.stages.analyze_ms ?? 0).toFixed(1)} ms</div></div>
-      <div class="tx-m"><div class="tx-m-k">Parallel Search</div><div class="tx-m-v">${(data.stages.search_parallel_ms ?? 0).toFixed(1)} ms</div></div>
-      <div class="tx-m"><div class="tx-m-k">Round-Trip Verify</div><div class="tx-m-v" style="color:var(--emerald)">${(data.stages.verify_ms ?? 0).toFixed(1)} ms</div></div>
-      <div class="tx-m"><div class="tx-m-k">End-to-End Speed</div><div class="tx-m-v" style="color:var(--gold-bright)">${(data.stages.throughput_mbps ?? 0).toFixed(2)} MB/s</div></div>
-      <div class="tx-m"><div class="tx-m-k">Checksum Path</div><div class="tx-m-v">CRC32 C/SIMD</div></div>
-    `;
-  } else {
-    stPanel.classList.add("hidden");
+      <div class="tx-m"><div class="tx-m-k">Analyze</div><div class="tx-m-v">${data.stages.analyze_ms.toFixed(1)} ms</div></div>
+      <div class="tx-m"><div class="tx-m-k">Optimize Search</div><div class="tx-m-v">${data.stages.search_parallel_ms.toFixed(1)} ms</div></div>
+      <div class="tx-m"><div class="tx-m-k">Round-Trip Verify</div><div class="tx-m-v" style="color:var(--emerald)">${data.stages.verify_ms.toFixed(1)} ms</div></div>
+      <div class="tx-m"><div class="tx-m-k">Throughput</div><div class="tx-m-v" style="color:var(--gold-bright)">${data.stages.throughput_mbps.toFixed(2)} MB/s</div></div>
+      <div class="tx-m"><div class="tx-m-k">Checksum Path</div><div class="tx-m-v">CRC32 + WebCrypto</div></div>`;
   }
 
-  const cands = data.candidates || [win].filter(Boolean);
-  document.getElementById("candMeta").textContent = `${data.filename} · Profile: ${data.profile.toUpperCase()} · Streaming mode: ${data.streaming_mode ? "YES (bounded RAM)" : "NO (exhaustive search)"}`;
-  const maxBar = Math.max(origSz, ...cands.filter((c) => c.ssk_size > 0).map((c) => c.ssk_size));
-  document.getElementById("candidatesBody").innerHTML = cands
-    .map((c, idx) => {
-      if (!c.verified) {
-        return `<tr><td>${esc(c.label)}</td><td class="mono">${esc(c.transform)}</td><td class="mono">${esc(c.codec)}</td><td colspan="6" style="color:var(--crimson)">${esc(c.error || "Verification failed")}</td><td><span class="badge crimson">DISCARD</span></td></tr>`;
-      }
-      const isWin = idx === 0 && c.accepted;
-      const pctW = Math.min(100, (c.ssk_size / Math.max(1, maxBar)) * 100);
-      const statusBadge = isWin ? `<span class="badge gold">WINNER</span>` : c.accepted ? `<span class="badge violet">VALID</span>` : `<span class="badge amber">≥ ORIG</span>`;
-      return `
-        <tr class="${isWin ? "winner-row" : ""}">
-          <td><strong>${esc(c.label)}</strong>${c.dedup_hits ? ` <span class="badge violet">${c.dedup_hits} dedup</span>` : ""}${c.temporal_frames ? ` <span class="badge">${c.temporal_frames} Δf</span>` : ""}</td>
-          <td class="mono" style="color:var(--silver)">${esc(c.transform)}</td>
-          <td class="mono">${esc(c.codec)}</td>
-          <td class="mono"><strong>${c.ssk_size.toLocaleString()}</strong></td>
-          <td class="mono" style="color:var(--mist)">${c.overhead_bytes.toLocaleString()} B</td>
-          <td class="mono">${c.compression_ratio.toFixed(2)}×</td>
-          <td class="mono" style="color:${c.saving_pct > 0 ? "var(--emerald)" : "var(--amber)"}">${c.saving_pct.toFixed(2)}%</td>
-          <td><div class="bar-track"><div class="bar-fill ${isWin ? "gold" : c.accepted ? "" : "amber"}" style="width:${pctW.toFixed(1)}%"></div></div></td>
-          <td class="mono" style="color:var(--mist)">${(c.encode_ms || 0).toFixed(0)}/${(c.decode_ms || 0).toFixed(0)} ms</td>
-          <td>${statusBadge}</td>
-        </tr>`;
-    })
-    .join("");
+  document.getElementById("candMeta").textContent = `${data.filename} · Profile: ${data.profile.toUpperCase()} · Executed 100% locally in your browser (zero server upload)`;
+  const maxBar = Math.max(origSz, ...data.candidates.filter((c) => c.ssk_size > 0).map((c) => c.ssk_size));
+  document.getElementById("candidatesBody").innerHTML = data.candidates.map((c, idx) => {
+    if (!c.verified) return `<tr><td>${esc(c.label)}</td><td class="mono">${esc(c.transform)}</td><td class="mono">${esc(c.codec)}</td><td colspan="6" style="color:var(--crimson)">${esc(c.error || "Failed")}</td><td><span class="badge crimson">DISCARD</span></td></tr>`;
+    const isWin = idx === 0 && c.accepted;
+    const pctW = Math.min(100, (c.ssk_size / Math.max(1, maxBar)) * 100);
+    return `<tr class="${isWin ? "winner-row" : ""}">
+      <td><strong>${esc(c.label)}</strong>${c.dedup_hits ? ` <span class="badge violet">${c.dedup_hits} dedup</span>` : ""}${c.temporal_frames ? ` <span class="badge">${c.temporal_frames} Δf</span>` : ""}</td>
+      <td class="mono" style="color:var(--silver)">${esc(c.transform)}</td>
+      <td class="mono">${esc(c.codec)}</td>
+      <td class="mono"><strong>${c.ssk_size.toLocaleString()}</strong></td>
+      <td class="mono" style="color:var(--mist)">${c.overhead_bytes.toLocaleString()} B</td>
+      <td class="mono">${c.compression_ratio.toFixed(2)}×</td>
+      <td class="mono" style="color:${c.saving_pct > 0 ? "var(--emerald)" : "var(--amber)"}">${c.saving_pct.toFixed(2)}%</td>
+      <td><div class="bar-track"><div class="bar-fill ${isWin ? "gold" : c.accepted ? "" : "amber"}" style="width:${pctW.toFixed(1)}%"></div></div></td>
+      <td class="mono" style="color:var(--mist)">${c.encode_ms.toFixed(0)}/${c.decode_ms.toFixed(0)} ms</td>
+      <td>${isWin ? `<span class="badge gold">WINNER</span>` : c.accepted ? `<span class="badge violet">VALID</span>` : `<span class="badge amber">≥ ORIG</span>`}</td>
+    </tr>`;
+  }).join("");
 
   const fpPanel = document.getElementById("framePreviewPanel");
   if (data.frame_previews?.length) {
     fpPanel.classList.remove("hidden");
     const labels = ["Frame 0 (Keyframe)", "Mid Frame", "Final Frame"];
-    let html = data.frame_previews
-      .map((src, i) => `<div class="frame-card"><img src="${src}" alt="${labels[i] || "Frame"}" /><span>${labels[i] || `Frame ${i}`}</span></div>`)
-      .join("");
-    if (data.temporal_diff_preview) {
-      html += `<div class="frame-card"><img src="${data.temporal_diff_preview}" alt="Temporal residual" /><span style="color:var(--gold-bright)">|F₁ − F₀| × 4 Residual</span></div>`;
-    }
+    let html = data.frame_previews.map((src, i) => `<div class="frame-card"><img src="${src}" alt="${labels[i] || "Frame"}" /><span>${labels[i] || `Frame ${i}`}</span></div>`).join("");
+    if (data.temporal_diff_preview) html += `<div class="frame-card"><img src="${data.temporal_diff_preview}" alt="Temporal residual" /><span style="color:var(--gold-bright)">|F₁ − F₀| × 4 Residual</span></div>`;
     document.getElementById("frameStrip").innerHTML = html;
-  } else {
-    fpPanel.classList.add("hidden");
-  }
+  } else fpPanel.classList.add("hidden");
 
   const an = data.analysis || {};
-  document.getElementById("analysisClass").textContent = an.classification || (data.streaming_mode ? "Streamed Archive" : "Analyzed");
+  document.getElementById("analysisClass").textContent = an.classification || "Analyzed";
   document.getElementById("entropyStats").innerHTML = `
     <div class="kpi"><div class="kpi-label">Shannon H₀</div><div class="kpi-value" style="font-size:15px">${an.h0?.toFixed(3) ?? "—"}</div><div class="kpi-sub">bits/byte</div></div>
     <div class="kpi"><div class="kpi-label">Markov H₁</div><div class="kpi-value" style="font-size:15px">${an.h1?.toFixed(3) ?? "—"}</div><div class="kpi-sub">H(Xₜ|Xₜ₋₁)</div></div>
     <div class="kpi"><div class="kpi-label">Best Stride</div><div class="kpi-value" style="font-size:15px">${an.best_stride ?? "—"} B</div><div class="kpi-sub">ΔH₀ ${an.best_stride_h0?.toFixed(2) ?? "—"}</div></div>
-    <div class="kpi"><div class="kpi-label">Dup Blocks</div><div class="kpi-value" style="font-size:15px">${an.duplicate_block_ratio !== undefined ? (an.duplicate_block_ratio * 100).toFixed(1) + "%" : "—"}</div><div class="kpi-sub">exact matches</div></div>
-    <div class="kpi"><div class="kpi-label">Zero Ratio</div><div class="kpi-value" style="font-size:15px">${an.zero_ratio !== undefined ? (an.zero_ratio * 100).toFixed(1) + "%" : "—"}</div><div class="kpi-sub">0x00 density</div></div>
-    <div class="kpi"><div class="kpi-label">H₁ Floor</div><div class="kpi-value" style="font-size:15px">${an.h1_min_bytes !== undefined ? fmtBytes(an.h1_min_bytes) : "—"}</div><div class="kpi-sub">est. minimum</div></div>
-  `;
+    <div class="kpi"><div class="kpi-label">Dup Blocks</div><div class="kpi-value" style="font-size:15px">${((an.duplicate_block_ratio || 0) * 100).toFixed(1)}%</div><div class="kpi-sub">exact matches</div></div>
+    <div class="kpi"><div class="kpi-label">Zero Ratio</div><div class="kpi-value" style="font-size:15px">${((an.zero_ratio || 0) * 100).toFixed(1)}%</div><div class="kpi-sub">0x00 density</div></div>
+    <div class="kpi"><div class="kpi-label">H₁ Floor</div><div class="kpi-value" style="font-size:15px">${fmtBytes(an.h1_min_bytes)}</div><div class="kpi-sub">est. minimum</div></div>`;
   drawBarChart("chunkEntropySvg", (an.chunk_profile || []).map((c) => c.h0), 8.0, "#8b7ef0", "bits/byte (0..8)");
   drawBarChart("histogramSvg", an.histogram || [], Math.max(1, ...(an.histogram || [1])), "#c9a96e", "byte density 0x00..0xFF");
   drawBarChart("autocorrSvg", (an.autocorr || []).map((a) => 8.0 - a.delta_h0), 8.0, "#22c58b", "delta gain (8 - H₀) lags 1..32");
 
-  const strictOk = Boolean(data.strict_lossless_verified);
   const vb = document.getElementById("verifyBadge");
-  if (!strictOk) {
-    vb.className = "badge crimson";
-    vb.textContent = "VERIFICATION FAILED";
-  } else if (accepted) {
-    vb.className = "badge emerald";
-    vb.textContent = "ALL CHECKS PASSED";
-  } else {
-    vb.className = "badge amber";
-    vb.textContent = "ZERO-LOSS OK · REFUSED ≥ ORIG";
-  }
+  if (!data.strict_lossless_verified) { vb.className = "badge crimson"; vb.textContent = "FAILED"; }
+  else if (accepted) { vb.className = "badge emerald"; vb.textContent = "ALL CHECKS PASSED"; }
+  else { vb.className = "badge amber"; vb.textContent = "ZERO-LOSS OK · REFUSED ≥ ORIG"; }
 
   const checks = [
     ["SHA-256 Match", ver.sha256_match],
     ["Byte-for-Byte Exact", data.mode === "raw_frames" ? ver.max_pixel_error === 0 : ver.exact_byte_match],
-    ["CRC-32C (hdr+data)", ver.container_crc_ok],
-    ["Header/Footer Integrity", ver.header_footer_ok !== false],
+    ["CRC-32 (hdr+data)", ver.container_crc_ok],
+    ["Header/Footer Integrity", ver.header_footer_ok],
     ["Size / Frame Count", data.mode === "raw_frames" ? ver.frame_count_ok : ver.size_match],
     ["Condition B (S < S₀)", accepted],
   ];
-  document.getElementById("verifyList").innerHTML = checks
-    .map(([lbl, ok]) => `<div class="verify-item"><span>${esc(lbl)}</span><span class="badge ${ok ? "emerald" : "amber"}">${ok ? "PASS" : lbl.includes("Condition B") ? "REFUSED" : "FAIL"}</span></div>`)
-    .join("");
+  document.getElementById("verifyList").innerHTML = checks.map(([lbl, ok]) =>
+    `<div class="verify-item"><span>${esc(lbl)}</span><span class="badge ${ok ? "emerald" : "amber"}">${ok ? "PASS" : lbl.includes("Condition B") ? "REFUSED" : "FAIL"}</span></div>`
+  ).join("");
   document.getElementById("shaBox").innerHTML =
-    `<span style="color:var(--mist)">ORIG SHA-256:</span> <span style="color:var(--platinum)">${esc(ver.sha256_original || data.original_sha256)}</span><br/>` +
-    `<span style="color:var(--mist)">DEC&nbsp; SHA-256:</span> <span style="color:${ver.sha256_match ? "var(--emerald)" : "var(--crimson)"}">${esc(ver.sha256_decoded || "—")}</span>`;
-}
-
-async function runCorruptTest(data) {
-  const el = document.getElementById("corruptResult");
-  el.classList.remove("hidden");
-  el.innerHTML = `<div class="note-banner">Injecting 1-bit flip into cloned .ssk payload…</div>`;
-  let url;
-  if (data.session_id && data.download_url) {
-    const tok = new URL(data.download_url, location.origin).searchParams.get("token") || "";
-    url = `/api/transfers/${encodeURIComponent(data.session_id)}/corrupt-test?target=payload&token=${encodeURIComponent(tok)}`;
-  } else {
-    url = `/api/job/${encodeURIComponent(data.job_id)}/corrupt-test?target=payload`;
-  }
-  const res = await fetch(url, { method: "POST" });
-  const d = await res.json();
-  el.innerHTML = `
-    <div class="verdict ${d.corruption_detected ? "accepted" : "rejected"}" style="margin:0">
-      <div>
-        <div class="verdict-title">${d.corruption_detected ? "PASS · 1-BIT CORRUPTION DETECTED & REJECTED" : "ALERT · NOT DETECTED"}</div>
-        <div class="verdict-msg mono" style="font-size:12px">Flipped 1 bit at offset ${esc(d.flipped_offset)} (${esc(d.before_hex)} → ${esc(d.after_hex)}) · "${esc(d.error_reported)}"</div>
-      </div>
-    </div>`;
+    `<span style="color:var(--mist)">ORIG SHA-256:</span> <span style="color:var(--platinum)">${esc(ver.sha256_original)}</span><br/>` +
+    `<span style="color:var(--mist)">DEC&nbsp; SHA-256:</span> <span style="color:${ver.sha256_match ? "var(--emerald)" : "var(--crimson)"}">${esc(ver.sha256_decoded)}</span>`;
 }
 
 function drawBarChart(svgId, values, maxVal, color, caption) {
   const svg = document.getElementById(svgId);
   if (!svg) return;
   const W = 460, H = 140, padB = 18, plotH = H - padB - 6;
-  if (!values?.length) {
-    svg.innerHTML = `<text x="230" y="72" text-anchor="middle" fill="#697284" font-family="monospace" font-size="11">No data</text>`;
-    return;
-  }
+  if (!values?.length) { svg.innerHTML = `<text x="230" y="72" text-anchor="middle" fill="#697284" font-family="monospace" font-size="11">No data</text>`; return; }
   const n = values.length, bw = W / n;
   const bars = values.map((v, i) => {
     const h = Math.max(0.6, (Math.max(0, v) / Math.max(maxVal, 1e-6)) * plotH);
@@ -649,7 +487,7 @@ function drawBarChart(svgId, values, maxVal, color, caption) {
   svg.innerHTML = `<line x1="0" y1="${6 + plotH}" x2="${W}" y2="${6 + plotH}" stroke="rgba(255,255,255,0.10)"/>${bars}<text x="${W - 4}" y="${H - 4}" text-anchor="end" fill="#697284" font-family="monospace" font-size="9.5">${esc(caption)}</text>`;
 }
 
-// ── Math Lab ─────────────────────────────────────────────────────────────────
+// ── Math Lab (100% Client-Side!) ─────────────────────────────────────────────
 let mathInputMode = "text";
 document.querySelectorAll("[data-math-preset]").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -672,134 +510,129 @@ document.getElementById("runMathBtn").addEventListener("click", runMathLab);
 document.getElementById("mathTransformSelect").addEventListener("change", runMathLab);
 
 async function runMathLab() {
-  const text = document.getElementById("mathInput").value;
   const transform = document.getElementById("mathTransformSelect").value;
   const out = document.getElementById("mathResults");
-  out.innerHTML = `<div class="loading-bar active"><div class="spinner"></div><span>Computing exact transform, inverse proof &amp; 8 entropy coders…</span></div>`;
-  try {
-    const res = await fetch("/api/math/transform", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, input_mode: mathInputMode, transform }),
-    });
-    const d = await res.json();
-    if (!res.ok) throw new Error(d.detail || "Transform failed");
-    const maxB = Math.max(d.input_bytes, ...d.coders.map((c) => Math.max(c.raw_bytes, c.transformed_bytes)));
-    out.innerHTML = `
-      <div class="kpi-grid" style="grid-template-columns:repeat(5,minmax(0,1fr))">
-        <div class="kpi"><div class="kpi-label">Input Size</div><div class="kpi-value">${d.input_bytes.toLocaleString()} B</div></div>
-        <div class="kpi"><div class="kpi-label">Transformed</div><div class="kpi-value">${d.transformed_bytes.toLocaleString()} B</div></div>
-        <div class="kpi"><div class="kpi-label">H₀ Before</div><div class="kpi-value" style="color:#c4bdfa">${d.h0_before.toFixed(3)}</div><div class="kpi-sub">bits/byte</div></div>
-        <div class="kpi"><div class="kpi-label">H₀ After</div><div class="kpi-value" style="color:${d.entropy_delta_bpb > 0 ? "var(--emerald)" : "var(--amber)"}">${d.h0_after.toFixed(3)}</div><div class="kpi-sub">Δ ${d.entropy_delta_bpb >= 0 ? "-" : "+"}${Math.abs(d.entropy_delta_bpb).toFixed(3)} bpb</div></div>
-        <div class="kpi"><div class="kpi-label">Inverse Proof</div><div class="kpi-value" style="color:${d.exact_inverse_match ? "var(--emerald)" : "var(--crimson)"}">${d.exact_inverse_match ? "EXACT" : "FAIL"}</div><div class="kpi-sub">SHA-256 verified</div></div>
-      </div>
-      <div class="grid-2" style="margin-bottom:14px">
-        <div class="sha-box"><span style="color:var(--gold)">RAW HEX (64B):</span><br/>${esc(d.input_hex_preview)}</div>
-        <div class="sha-box"><span style="color:var(--emerald)">TRANSFORMED (${esc(d.transform)}):</span><br/>${esc(d.transformed_hex_preview)}</div>
-      </div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>Entropy Coder</th><th>Raw</th><th>After ${esc(d.transform)}</th><th>Delta</th><th>Comparison</th><th>Inverse</th></tr></thead>
-        <tbody>${d.coders.map((c) => {
-          const better = c.delta_bytes > 0;
-          return `<tr>
-            <td class="mono"><strong>${esc(c.codec)}</strong></td>
-            <td class="mono">${c.raw_bytes.toLocaleString()} B</td>
-            <td class="mono" style="color:${better ? "var(--emerald)" : "var(--platinum)"}"><strong>${c.transformed_bytes.toLocaleString()} B</strong></td>
-            <td class="mono" style="color:${better ? "var(--emerald)" : c.delta_bytes < 0 ? "var(--amber)" : "var(--mist)"}">${c.delta_bytes >= 0 ? "-" : "+"}${Math.abs(c.delta_bytes)} B</td>
-            <td style="min-width:140px">
-              <div class="bar-track" style="margin-bottom:3px"><div class="bar-fill muted" style="width:${Math.min(100, (c.raw_bytes / maxB) * 100).toFixed(1)}%"></div></div>
-              <div class="bar-track"><div class="bar-fill ${better ? "gold" : ""}" style="width:${Math.min(100, (c.transformed_bytes / maxB) * 100).toFixed(1)}%"></div></div>
-            </td>
-            <td><span class="badge ${c.verified ? "emerald" : "crimson"}">${c.verified ? "EXACT" : "FAIL"}</span></td>
-          </tr>`;
-        }).join("")}</tbody>
-      </table></div>`;
-  } catch (err) {
-    out.innerHTML = `<div class="note-banner">${esc(err.message)}</div>`;
+  let data;
+  if (mathInputMode === "preset_sine") {
+    data = new Uint8Array(1024); const dv = new DataView(data.buffer);
+    for (let i = 0; i < 512; i++) dv.setUint16(i * 2, Math.round(32768 + 20000 * Math.sin(i * 0.08)), true);
+  } else if (mathInputMode === "preset_log") {
+    data = new TextEncoder().encode('{"frame":1,"codec":"SSK","mode":"lossless","pred":"MED","crc":"ok"}\n'.repeat(16));
+  } else if (mathInputMode === "preset_random") {
+    data = new Uint8Array(1024);
+    crypto.getRandomValues(data);
+  } else {
+    data = new TextEncoder().encode(document.getElementById("mathInput").value);
   }
+  if (!data.length) return;
+  const tOut = applyTransform(data, transform, 4);
+  const restored = invertTransform(tOut, transform, 4);
+  const exact = restored.length === data.length && restored.every((v, i) => v === data[i]);
+  const h0b = shannonH0(data), h0a = shannonH0(tOut);
+  const coders = ["deflate", "gzip", "ssk_rc_o0", "ssk_rc_o1"];
+  if (data.length <= 4096) coders.push("ssk_cm2");
+  const rows = [];
+  for (const c of coders) {
+    const rc = await compressPayload(data, c);
+    const tc = await compressPayload(tOut, c);
+    const d1 = await decompressPayload(rc, c);
+    const d2 = invertTransform(await decompressPayload(tc, c), transform, 4);
+    const ok = d1.every((v, i) => v === data[i]) && d2.every((v, i) => v === data[i]);
+    rows.push({ codec: c, raw: rc.length, tr: tc.length, gain: rc.length - tc.length, ok });
+  }
+  rows.sort((a, b) => Math.min(a.raw, a.tr) - Math.min(b.raw, b.tr));
+  const maxB = Math.max(data.length, ...rows.map((r) => Math.max(r.raw, r.tr)));
+  const hex64 = (b) => Array.from(b.subarray(0, 64)).map((x) => x.toString(16).padStart(2, "0")).join(" ");
+  out.innerHTML = `
+    <div class="kpi-grid" style="grid-template-columns:repeat(5,minmax(0,1fr))">
+      <div class="kpi"><div class="kpi-label">Input Size</div><div class="kpi-value">${data.length.toLocaleString()} B</div></div>
+      <div class="kpi"><div class="kpi-label">Transformed</div><div class="kpi-value">${tOut.length.toLocaleString()} B</div></div>
+      <div class="kpi"><div class="kpi-label">H₀ Before</div><div class="kpi-value" style="color:#c4bdfa">${h0b.toFixed(3)}</div><div class="kpi-sub">bits/byte</div></div>
+      <div class="kpi"><div class="kpi-label">H₀ After</div><div class="kpi-value" style="color:${h0b - h0a > 0 ? "var(--emerald)" : "var(--amber)"}">${h0a.toFixed(3)}</div><div class="kpi-sub">Δ ${(h0b - h0a) >= 0 ? "-" : "+"}${Math.abs(h0b - h0a).toFixed(3)} bpb</div></div>
+      <div class="kpi"><div class="kpi-label">Inverse Proof</div><div class="kpi-value" style="color:${exact ? "var(--emerald)" : "var(--crimson)"}">${exact ? "EXACT" : "FAIL"}</div><div class="kpi-sub">100% browser verified</div></div>
+    </div>
+    <div class="grid-2" style="margin-bottom:14px">
+      <div class="sha-box"><span style="color:var(--gold)">RAW HEX (64B):</span><br/>${hex64(data)}</div>
+      <div class="sha-box"><span style="color:var(--emerald)">TRANSFORMED (${esc(transform)}):</span><br/>${hex64(tOut)}</div>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Browser Coder</th><th>Raw</th><th>After ${esc(transform)}</th><th>Delta</th><th>Comparison</th><th>Inverse</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr>
+        <td class="mono"><strong>${esc(r.codec)}</strong></td>
+        <td class="mono">${r.raw.toLocaleString()} B</td>
+        <td class="mono" style="color:${r.gain > 0 ? "var(--emerald)" : "var(--platinum)"}"><strong>${r.tr.toLocaleString()} B</strong></td>
+        <td class="mono" style="color:${r.gain > 0 ? "var(--emerald)" : r.gain < 0 ? "var(--amber)" : "var(--mist)"}">${r.gain >= 0 ? "-" : "+"}${Math.abs(r.gain)} B</td>
+        <td style="min-width:140px"><div class="bar-track" style="margin-bottom:3px"><div class="bar-fill muted" style="width:${(r.raw / maxB * 100).toFixed(1)}%"></div></div><div class="bar-track"><div class="bar-fill ${r.gain > 0 ? "gold" : ""}" style="width:${(r.tr / maxB * 100).toFixed(1)}%"></div></div></td>
+        <td><span class="badge ${r.ok ? "emerald" : "crimson"}">${r.ok ? "EXACT" : "FAIL"}</span></td>
+      </tr>`).join("")}</tbody>
+    </table></div>`;
 }
 
-// ── Binary Inspector ─────────────────────────────────────────────────────────
+// ── Binary Inspector (100% Client-Side!) ─────────────────────────────────────
 document.getElementById("uploadSskBtn").addEventListener("click", () => document.getElementById("inspectFileInput").click());
 document.getElementById("inspectFileInput").addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
-  const res = await fetch(`/api/upload/inspect-ssk?filename=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
-  const d = await res.json();
-  if (!res.ok) {
-    document.getElementById("inspectorContent").innerHTML = `<div class="verdict rejected"><div><div class="verdict-title">INVALID OR CORRUPTED .SSK CONTAINER</div><div class="verdict-msg mono">${esc(d.error || "Validation failed")}</div></div></div>`;
-    return;
+  try {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const ins = inspectSskBytes(buf);
+    const decoded = ins.mode === "archival" ? await decodeSskArchival(buf) : null;
+    renderInspector(ins, { ssk_bytes: buf, output_filename: file.name, decoded_bytes: decoded, filename: file.name.replace(/\.ssk$/i, "") });
+  } catch (err) {
+    document.getElementById("inspectorContent").innerHTML = `<div class="verdict rejected"><div><div class="verdict-title">INVALID OR CORRUPTED .SSK CONTAINER</div><div class="verdict-msg mono">${esc(err.message)}</div></div></div>`;
   }
-  renderInspector(d, null, d.decoded_url);
 });
 
-const SEC_COLORS = { SUPER: "#e6cca0", SSST: "#8b7ef0", SSDC: "#a78bfa", SSCK: "#22c58b", SSIX: "#c9a96e", SSMD: "#64748b", SSKE: "#e55c6c" };
-
-function renderInspector(ins, dlSskUrl, dlDecUrl) {
+const SEC_COLORS = { SUPER: "#e6cca0", SSST: "#8b7ef0", SSCK: "#22c58b", SSIX: "#c9a96e", SSMD: "#64748b", SSKE: "#e55c6c" };
+function renderInspector(ins, job) {
   const total = Math.max(1, ins.total_size);
-  const segs = ins.sections.map((s) => `<div class="section-seg" style="width:${Math.max(3, (s.size / total) * 100).toFixed(2)}%;background:${SEC_COLORS[s.tag] || "#64748b"}" title="${esc(s.name)} — ${s.size.toLocaleString()} B">${esc(s.tag)}</div>`).join("");
+  const segs = ins.sections.map((s) => `<div class="section-seg" style="width:${Math.max(3, (s.size / total) * 100).toFixed(2)}%;background:${SEC_COLORS[s.tag] || "#64748b"}" title="${esc(s.name)}">${esc(s.tag)}</div>`).join("");
   const hexRows = (rows) => rows.map((r) => `<div class="hex-row"><span class="hex-off">${esc(r.offset)}</span><span class="hex-bytes">${esc(r.hex)}</span><span class="hex-asc">${esc(r.ascii)}</span></div>`).join("");
   document.getElementById("inspectorContent").innerHTML = `
     <div class="verdict accepted">
-      <div>
-        <div class="verdict-title">VALID .SSK v${esc(ins.version)} · ALL SECTION CRC-32Cs PASSED</div>
-        <div class="verdict-msg mono" style="font-size:12px">Mode: ${esc(ins.mode)} · Profile: ${esc(ins.profile)} · Chunks: ${ins.chunk_count} · Overhead: ${ins.overhead_bytes.toLocaleString()} B (${ins.overhead_pct}%)</div>
-      </div>
+      <div><div class="verdict-title">VALID .SSK v${esc(ins.version)} · ALL SECTION CRCs PASSED</div><div class="verdict-msg mono" style="font-size:12px">Mode: ${esc(ins.mode)} · Profile: ${esc(ins.profile)} · Chunks: ${ins.chunk_count} · Overhead: ${ins.overhead_bytes.toLocaleString()} B (${ins.overhead_pct}%)</div></div>
       <div class="verdict-actions">
-        ${dlSskUrl ? `<a class="btn gold sm" href="${dlSskUrl}">Download .ssk</a>` : ""}
-        ${dlDecUrl ? `<a class="btn sm" href="${dlDecUrl}">Download Decoded</a>` : ""}
+        ${job?.ssk_bytes ? `<button class="btn gold sm" id="insDlSsk">Save .ssk</button>` : ""}
+        ${job?.decoded_bytes ? `<button class="btn sm" id="insDlDec">Save Decoded</button>` : ""}
       </div>
     </div>
     <h3>Proportional Container Layout (${ins.total_size.toLocaleString()} bytes)</h3>
     <div class="section-bar">${segs}</div>
     <div class="grid-2" style="margin-bottom:16px">
-      <div class="table-wrap"><table>
-        <thead><tr><th>Tag</th><th>Section</th><th>Offset</th><th>Size</th><th>CRC32C</th></tr></thead>
-        <tbody>${ins.sections.map((s) => `<tr><td><span class="badge" style="color:${SEC_COLORS[s.tag]};border-color:${SEC_COLORS[s.tag]}">${esc(s.tag)}</span></td><td>${esc(s.name)}</td><td class="mono">0x${s.offset.toString(16).padStart(4, "0")}</td><td class="mono">${s.size.toLocaleString()} B</td><td><span class="badge emerald">OK</span></td></tr>`).join("")}</tbody>
-      </table></div>
-      <div class="sha-box" style="margin-top:0">
-        <span style="color:var(--gold)">SUPERBLOCK CRC32C:</span> ${esc(ins.superblock_crc32c)}<br/>
-        <span style="color:var(--emerald)">ORIGINAL SHA-256:</span> ${esc(ins.original_sha256)}<br/><br/>
-        <span style="color:var(--mist)">SSST:</span> ${esc(JSON.stringify(ins.streams))}<br/><br/>
-        <span style="color:var(--mist)">SSMD:</span> ${esc(JSON.stringify(ins.metadata))}
-      </div>
+      <div class="table-wrap"><table><thead><tr><th>Tag</th><th>Section</th><th>Offset</th><th>Size</th><th>CRC</th></tr></thead><tbody>${ins.sections.map((s) => `<tr><td><span class="badge" style="color:${SEC_COLORS[s.tag]};border-color:${SEC_COLORS[s.tag]}">${esc(s.tag)}</span></td><td>${esc(s.name)}</td><td class="mono">0x${s.offset.toString(16).padStart(4, "0")}</td><td class="mono">${s.size.toLocaleString()} B</td><td><span class="badge emerald">OK</span></td></tr>`).join("")}</tbody></table></div>
+      <div class="sha-box" style="margin-top:0"><span style="color:var(--gold)">SUPERBLOCK CRC:</span> ${esc(ins.superblock_crc32c)}<br/><span style="color:var(--emerald)">ORIGINAL SHA-256:</span> ${esc(ins.original_sha256)}<br/><br/><span style="color:var(--mist)">SSST:</span> ${esc(JSON.stringify(ins.streams))}<br/><br/><span style="color:var(--mist)">SSMD:</span> ${esc(JSON.stringify(ins.metadata))}</div>
     </div>
-    <h3>Chunk Index Table (${ins.chunks.length} / ${ins.chunk_count})</h3>
-    <div class="table-wrap" style="margin-bottom:16px"><table>
-      <thead><tr><th>#</th><th>Offset</th><th>Codec</th><th>Transform</th><th>Raw → Stored</th><th>PTS ms</th><th>Flags</th><th>CRC32C</th></tr></thead>
-      <tbody>${ins.chunks.map((c) => `<tr><td class="mono">${c.index}</td><td class="mono">0x${c.offset.toString(16)}</td><td class="mono">${esc(c.codec)}</td><td class="mono">${esc(c.transform)}</td><td class="mono">${c.raw_size.toLocaleString()} → <strong>${c.stored_size.toLocaleString()}</strong></td><td class="mono">${c.pts_ms}</td><td>${c.keyframe ? `<span class="badge gold">KF</span> ` : ""}${c.temporal ? `<span class="badge violet">Δ</span> ` : ""}${c.dedup_ref ? `<span class="badge emerald">DEDUP</span>` : ""}</td><td class="mono" style="color:var(--mist)">${esc(c.crc32c)}</td></tr>`).join("")}</tbody>
-    </table></div>
-    <div class="grid-2">
-      <div><h3>Superblock Header Hex</h3><div class="hex-dump">${hexRows(ins.header_hex)}</div></div>
-      <div><h3>Integrity Footer Hex (SSKE)</h3><div class="hex-dump">${hexRows(ins.footer_hex)}</div></div>
-    </div>`;
+    <h3>Chunk Table (${ins.chunks.length} / ${ins.chunk_count})</h3>
+    <div class="table-wrap" style="margin-bottom:16px"><table><thead><tr><th>#</th><th>Offset</th><th>Codec</th><th>Transform</th><th>Raw → Stored</th><th>PTS</th><th>Flags</th><th>CRC</th></tr></thead><tbody>${ins.chunks.map((c) => `<tr><td class="mono">${c.index}</td><td class="mono">0x${c.offset.toString(16)}</td><td class="mono">${esc(c.codec)}</td><td class="mono">${esc(c.transform)}</td><td class="mono">${c.raw_size.toLocaleString()} → <strong>${c.stored_size.toLocaleString()}</strong></td><td class="mono">${c.pts_ms}</td><td>${c.keyframe ? `<span class="badge gold">KF</span> ` : ""}${c.temporal ? `<span class="badge violet">Δ</span> ` : ""}${c.dedup_ref ? `<span class="badge emerald">DEDUP</span>` : ""}</td><td class="mono" style="color:var(--mist)">${esc(c.crc32c)}</td></tr>`).join("")}</tbody></table></div>
+    <div class="grid-2"><div><h3>Superblock Hex</h3><div class="hex-dump">${hexRows(ins.header_hex)}</div></div><div><h3>Footer Hex (SSKE)</h3><div class="hex-dump">${hexRows(ins.footer_hex)}</div></div></div>`;
+  document.getElementById("insDlSsk")?.addEventListener("click", () => saveWithProgress(job.ssk_bytes, job.output_filename));
+  document.getElementById("insDlDec")?.addEventListener("click", () => saveWithProgress(job.decoded_bytes, job.filename));
 }
 
-// ── Benchmarks ───────────────────────────────────────────────────────────────
+// ── Live Browser Benchmarks & Turbo Test ─────────────────────────────────────
 document.getElementById("runBenchBtn").addEventListener("click", () => loadBenchmarks(true));
-async function loadBenchmarks(forceRun) {
+async function loadBenchmarks() {
   const profile = document.getElementById("benchProfileSelect").value;
   const loader = document.getElementById("benchLoading");
   loader.classList.add("active");
   try {
-    const res = await fetch(forceRun ? `/api/benchmarks/run?profile=${profile}` : `/api/benchmarks/latest?profile=${profile}`, { method: forceRun ? "POST" : "GET" });
-    const d = await res.json();
+    const d = await runBrowserBenchmarkSuite(profile);
     state.benchmarksLoaded = true;
     const noteEl = document.getElementById("benchNote");
     noteEl.classList.remove("hidden");
-    noteEl.textContent = `${d.note} Runtime: ${d.suite_elapsed_ms.toFixed(0)} ms · Zstd ${d.zstd_version} · Brotli-11 ${d.brotli_available ? "active" : "absent"}.`;
+    noteEl.textContent = `Executed 100% live inside your browser (${d.suite_elapsed_ms} ms) — zero server calls. For Zstd-22, LZMA2, BZip2, Brotli-11 & multi-GB streaming, run python cli.py locally.`;
     const keys = Array.from(new Set(d.results.flatMap((r) => Object.keys(r.baselines))));
     document.getElementById("benchContent").innerHTML = `
       <div class="table-wrap" style="margin-bottom:18px"><table>
         <thead><tr><th>Workload</th><th>Original</th><th>SSK Winner</th><th>Ratio</th>${keys.map((k) => `<th>${esc(k)}</th>`).join("")}<th>Recipe</th><th>Status</th></tr></thead>
         <tbody>${d.results.map((r) => {
-          const bestB = Math.min(...Object.values(r.baselines).filter((v) => v > 0));
+          const bestB = Math.min(...Object.values(r.baselines));
           return `<tr>
             <td><strong>${esc(r.name)}</strong><br/><span class="mono" style="font-size:10px;color:var(--mist)">${esc(r.mode)} · ${r.candidates_tested} cands</span></td>
             <td class="mono">${fmtBytes(r.original_bytes)}</td>
             <td class="mono" style="color:${r.ssk_accepted ? "var(--gold-bright)" : "var(--amber)"}"><strong>${r.ssk_bytes.toLocaleString()} B</strong></td>
             <td class="mono">${r.ssk_ratio.toFixed(2)}×</td>
-            ${keys.map((k) => r.baselines[k] === undefined ? `<td class="mono" style="color:var(--mist)">—</td>` : `<td class="mono" style="color:${r.baselines[k] < r.ssk_bytes ? "#c4bdfa" : "var(--silver)"}">${r.baselines[k].toLocaleString()} B</td>`).join("")}
+            ${keys.map((k) => `<td class="mono" style="color:var(--silver)">${r.baselines[k].toLocaleString()} B</td>`).join("")}
             <td class="mono" style="font-size:10.5px;color:var(--silver)">${esc(r.ssk_recipe)}</td>
             <td>${r.ssk_accepted ? `<span class="badge ${r.ssk_bytes <= bestB ? "gold" : "emerald"}">${r.ssk_bytes <= bestB ? "BEST" : "VERIFIED"}</span>` : `<span class="badge amber">REFUSED</span>`}</td>
           </tr>`;
@@ -808,14 +641,9 @@ async function loadBenchmarks(forceRun) {
       <div class="grid-2">${d.results.map((r) => {
         const entries = [["SSK v1.0 (total)", r.ssk_bytes, r.ssk_accepted ? "gold" : "amber"], ...Object.entries(r.baselines).map(([k, v]) => [k, v, "muted"])].sort((a, b) => a[1] - b[1]);
         const maxV = Math.max(...entries.map((e) => e[1]));
-        return `<div class="panel" style="margin-bottom:0">
-          <div class="panel-header" style="margin-bottom:10px"><strong style="font-size:13px">${esc(r.name)}</strong><span class="mono" style="font-size:11px;color:var(--mist)">orig: ${fmtBytes(r.original_bytes)}</span></div>
-          ${entries.map(([lbl, val, cls]) => `<div style="margin-bottom:6px"><div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:2px"><span class="mono" style="color:${cls === "gold" ? "var(--gold-bright)" : cls === "amber" ? "var(--amber)" : "var(--silver)"}">${esc(lbl)}</span><span class="mono">${val.toLocaleString()} B</span></div><div class="bar-track"><div class="bar-fill ${cls}" style="width:${Math.max(2, (val / maxV) * 100).toFixed(1)}%"></div></div></div>`).join("")}
-        </div>`;
+        return `<div class="panel" style="margin-bottom:0"><div class="panel-header" style="margin-bottom:10px"><strong style="font-size:13px">${esc(r.name)}</strong><span class="mono" style="font-size:11px;color:var(--mist)">orig: ${fmtBytes(r.original_bytes)}</span></div>${entries.map(([lbl, val, cls]) => `<div style="margin-bottom:6px"><div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:2px"><span class="mono" style="color:${cls === "gold" ? "var(--gold-bright)" : cls === "amber" ? "var(--amber)" : "var(--silver)"}">${esc(lbl)}</span><span class="mono">${val.toLocaleString()} B</span></div><div class="bar-track"><div class="bar-fill ${cls}" style="width:${Math.max(2, (val / maxV) * 100).toFixed(1)}%"></div></div></div>`).join("")}</div>`;
       }).join("")}</div>`;
-  } finally {
-    loader.classList.remove("active");
-  }
+  } finally { loader.classList.remove("active"); }
 }
 
 document.getElementById("runTurboBenchBtn")?.addEventListener("click", async () => {
@@ -823,62 +651,64 @@ document.getElementById("runTurboBenchBtn")?.addEventListener("click", async () 
   const out = document.getElementById("turboContent");
   loader.classList.add("active");
   try {
-    const res = await fetch("/api/benchmarks/turbo?sizes=10,50,100", { method: "POST" });
-    const d = await res.json();
-    const io = d.hardware?.io_probe;
-    out.innerHTML = `
-      ${io ? `<div class="note-banner" style="border-color:var(--gold-border);background:var(--gold-dim);color:var(--gold-bright)">CPU: <strong>${esc(d.hardware.cpu_name)}</strong> (${d.hardware.cpu_threads}T · ${esc((d.hardware.simd_flags || []).join("/") || "scalar")}) · SSD Probe: <strong>${io.read_mbps} MB/s read</strong> / <strong>${io.write_mbps} MB/s write</strong></div>` : ""}
-      <div class="table-wrap"><table>
-        <thead><tr><th>Size</th><th>Workers / Chunk</th><th>Encode Time</th><th>Encode Speed</th><th>Decode Time</th><th>Decode Speed</th><th>Output .ssk</th><th>Ratio</th><th>SHA-256</th></tr></thead>
-        <tbody>${d.results.map((r) => `<tr>
-          <td class="mono"><strong>${r.size_mb} MB</strong></td>
-          <td class="mono">${r.workers}T · ${r.chunk_size_mb} MB</td>
-          <td class="mono">${r.encode_ms.toFixed(1)} ms</td>
-          <td class="mono" style="color:var(--gold-bright)"><strong>${r.encode_mbps.toFixed(1)} MB/s</strong></td>
-          <td class="mono">${r.decode_ms.toFixed(1)} ms</td>
-          <td class="mono" style="color:var(--emerald)"><strong>${r.decode_mbps.toFixed(1)} MB/s</strong></td>
-          <td class="mono">${r.ssk_bytes.toLocaleString()} B</td>
-          <td class="mono">${r.ratio.toFixed(2)}×</td>
-          <td><span class="badge ${r.verified ? "emerald" : "crimson"}">${r.verified ? "EXACT" : "FAIL"}</span></td>
-        </tr>`).join("")}</tbody>
-      </table></div>`;
-  } catch (err) {
-    out.innerHTML = `<div class="note-banner">${esc(err.message)}</div>`;
-  } finally {
-    loader.classList.remove("active");
-  }
+    const res = await runBrowserTurboTest();
+    out.innerHTML = `<div class="table-wrap"><table>
+      <thead><tr><th>Size</th><th>Browser Threads</th><th>Encode Time</th><th>Encode Speed</th><th>Decode Time</th><th>Decode Speed</th><th>Compressed</th><th>Ratio</th><th>SHA-256</th></tr></thead>
+      <tbody>${res.map((r) => `<tr>
+        <td class="mono"><strong>${r.size_mb} MB</strong></td>
+        <td class="mono">${r.workers}T</td>
+        <td class="mono">${r.encode_ms.toFixed(1)} ms</td>
+        <td class="mono" style="color:var(--gold-bright)"><strong>${r.encode_mbps.toFixed(1)} MB/s</strong></td>
+        <td class="mono">${r.decode_ms.toFixed(1)} ms</td>
+        <td class="mono" style="color:var(--emerald)"><strong>${r.decode_mbps.toFixed(1)} MB/s</strong></td>
+        <td class="mono">${r.ssk_bytes.toLocaleString()} B</td>
+        <td class="mono">${r.ratio.toFixed(2)}×</td>
+        <td><span class="badge ${r.verified ? "emerald" : "crimson"}">${r.verified ? "EXACT" : "FAIL"}</span></td>
+      </tr>`).join("")}</tbody></table></div>`;
+  } finally { loader.classList.remove("active"); }
 });
 
-// ── System & Codec Matrix ────────────────────────────────────────────────────
-async function loadSystemMatrix() {
-  const [res, hwRes] = await Promise.all([fetch("/api/system"), fetch("/api/hardware")]);
-  const s = await res.json();
-  const hw = await hwRes.json();
+// ── Browser Hardware & Codec Matrix ──────────────────────────────────────────
+function loadSystemMatrix() {
   state.specLoaded = true;
-  document.getElementById("hwSimdBadge").textContent = (hw.simd_flags || []).join(" · ") || "STANDARD ISA";
-  const gpu = hw.gpu || {};
+  document.getElementById("hwSimdBadge").textContent = "ZERO-SERVER CLIENT ENGINE";
+  const threads = navigator.hardwareConcurrency || 1;
   document.getElementById("hardwareGrid").innerHTML = `
-    <div class="kpi"><div class="kpi-label">Processor</div><div class="kpi-value" style="font-size:12.5px">${esc(hw.cpu_name)}</div><div class="kpi-sub">${hw.cpu_threads} logical threads</div></div>
-    <div class="kpi"><div class="kpi-label">GPU Telemetry</div><div class="kpi-value" style="font-size:12.5px">${esc(gpu.name || "None")}</div><div class="kpi-sub">${gpu.present ? `${gpu.util_pct ?? 0}% util · ${gpu.mem_used_mb ?? 0}/${gpu.mem_total_mb ?? 0} MB (CPU lossless)` : "No CUDA SDK"}</div></div>
-    <div class="kpi"><div class="kpi-label">Worker Planner</div><div class="kpi-value" style="font-size:14px;color:var(--gold-bright)">${hw.recommended_opt_workers}T / ${hw.recommended_zstd_workers}W Zstd</div><div class="kpi-sub">native MT libzstd enabled</div></div>
-    <div class="kpi"><div class="kpi-label">Checksum Engine</div><div class="kpi-value" style="font-size:12.5px;color:var(--emerald)">C/SIMD CRC-32</div><div class="kpi-sub">~17 GB/s + OpenSSL SHA-256</div></div>
-  `;
-  const rows = [
-    ["SSK Engine", `v${s.ssk_version} (format v${s.format_version})`, true],
-    ["Upload File-Size Policy", s.upload_limit_policy, true],
-    ["HTTP Range 206 Downloads", "Active (Accept-Ranges: bytes)", s.http_range_supported],
-    ["Python Runtime", s.python_version, true],
-    ["libzstd (PEP 784)", s.zstd_version, true],
-    ["OpenCV Video Engine", s.opencv_version, true],
-    ["Brotli-11 (Node.js zlib)", s.brotli_available ? "Active" : "Missing", s.brotli_available],
-    ["VLC Media Player", s.vlc_installed ? s.vlc_path : "Not installed", s.vlc_installed],
-    ["FFmpeg / FFprobe", s.ffmpeg_installed ? "Installed" : "Not installed (OpenCV fallback)", s.ffmpeg_installed],
-    ["C Compiler (VLC SDK)", s.c_compiler_installed ? "Installed" : "Not installed (ref source)", s.c_compiler_installed],
-    ["HTTP/3 QUIC / S3 / CDN", "Cloud deployment target", false],
+    <div class="kpi"><div class="kpi-label">Runtime</div><div class="kpi-value" style="font-size:13px;color:var(--emerald)">In-Browser ES6</div><div class="kpi-sub">Works offline &amp; GitHub Pages</div></div>
+    <div class="kpi"><div class="kpi-label">CPU Threads</div><div class="kpi-value" style="font-size:14px">${threads} Logical</div><div class="kpi-sub">navigator.hardwareConcurrency</div></div>
+    <div class="kpi"><div class="kpi-label">Crypto &amp; Streams</div><div class="kpi-value" style="font-size:12.5px;color:var(--gold-bright)">WebCrypto + zlib</div><div class="kpi-sub">CompressionStream native</div></div>
+    <div class="kpi"><div class="kpi-label">File Saving</div><div class="kpi-value" style="font-size:12.5px">${typeof window.showSaveFilePicker === "function" ? "FS Access API" : "Blob Fallback"}</div><div class="kpi-sub">Direct-to-disk streaming</div></div>`;
+
+  const sysRows = [
+    ["SSK Binary Format v1.0", "Exact cross-compatible with Python CLI", true],
+    ["CompressionStream (deflate/gzip)", typeof CompressionStream !== "undefined" ? "Native browser C/SIMD zlib" : "Unavailable", typeof CompressionStream !== "undefined"],
+    ["WebCrypto SHA-256", Boolean(globalThis.crypto?.subtle) ? "Hardware accelerated" : "Pure-JS fallback", true],
+    ["File System Access API", typeof window.showSaveFilePicker === "function" ? "Available (direct disk write)" : "Fallback Blob download", typeof window.showSaveFilePicker === "function"],
+    ["HTML5 Video Frame Decoder", "Available (<video>/<canvas>)", true],
+    ["Zstd-22 / LZMA2 / BZip2 / Brotli-11", "Run locally via python cli.py", false],
   ];
-  document.getElementById("systemMatrix").innerHTML = `<div class="table-wrap"><table><tbody>${rows.map(([k, v, ok]) => `<tr><td><strong>${esc(k)}</strong></td><td class="mono" style="font-size:11px;color:var(--silver)">${esc(v)}</td><td style="text-align:right"><span class="badge ${ok ? "emerald" : "amber"}">${ok ? "LIVE" : "EXTERNAL"}</span></td></tr>`).join("")}</tbody></table></div>`;
-  document.getElementById("codecMatrix").innerHTML = `<div class="table-wrap"><table><thead><tr><th>Codec</th><th>Family</th><th>Status</th></tr></thead><tbody>${s.codecs.map((c) => `<tr><td><strong>${esc(c.name)}</strong><br/><span style="font-size:11px;color:var(--mist)">${esc(c.notes)}</span></td><td class="mono" style="font-size:11px">${esc(c.type)}</td><td><span class="badge ${c.available ? "emerald" : "amber"}">${c.available ? "LIVE" : "N/A"}</span></td></tr>`).join("")}</tbody></table></div>`;
+  document.getElementById("systemMatrix").innerHTML = `<div class="table-wrap"><table><tbody>${sysRows.map(([k, v, ok]) => `<tr><td><strong>${esc(k)}</strong></td><td class="mono" style="font-size:11px;color:var(--silver)">${esc(v)}</td><td style="text-align:right"><span class="badge ${ok ? "emerald" : "amber"}">${ok ? "LIVE" : "CLI"}</span></td></tr>`).join("")}</tbody></table></div>`;
+
+  const codecs = [
+    ["Deflate (Browser zlib)", "Native CompressionStream", true],
+    ["SSK-APT RGB-G / YCoCg-R + MED/Paeth", "Bit-exact lifting + row prediction", true],
+    ["Solid-GOP + Temporal Δ/XOR", "Cross-frame seekable GOPs", true],
+    ["SSK-RC-O0 / SSK-RC-O1", "32-bit integer range coders", true],
+    ["SSK-CM2", "O0+O1+O2 online context mixer", true],
+    ["BWT + MTF + RLE0", "Exact suffix-array block transform", true],
+    ["Delta-Stride / ByteShuffle / BitPlane", "Reversible pre-filters", true],
+    ["SHA-256 Chunk Dedup", "Exact duplicate block elimination", true],
+  ];
+  document.getElementById("codecMatrix").innerHTML = `<div class="table-wrap"><table><thead><tr><th>Engine Module</th><th>Capability</th><th>Status</th></tr></thead><tbody>${codecs.map(([k, v, ok]) => `<tr><td><strong>${esc(k)}</strong></td><td class="mono" style="font-size:11px;color:var(--silver)">${esc(v)}</td><td><span class="badge emerald">LIVE</span></td></tr>`).join("")}</tbody></table></div>`;
 }
 
-runMathLab();
+// ── Boot ─────────────────────────────────────────────────────────────────────
+async function init() {
+  initHeroCanvas();
+  document.getElementById("engineStatusPill").innerHTML = `<span class="dot-pulse"></span><span>IN-BROWSER ENGINE</span>`;
+  await refreshTelemetry();
+  renderSampleGrid();
+  runMathLab();
+  await runSample("animation_ui_raw");
+}
 init();

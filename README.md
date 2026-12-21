@@ -33,7 +33,13 @@ d:\Files\ssk\
 └── tests/                 # Automated pytest suite
 ```
 
-## Deploy Live (Shareable Public Link)
+## Live Browser App (Zero Server Required)
+
+The entire SSK v1.0 lossless engine (`web/ssk-engine.js`) runs **100% inside your browser** with binary-exact `.ssk` interoperability against the Python CLI:
+
+- **Live Link:** https://saharshkharat770-ux.github.io/ssk-Codec/
+
+## Deploy Full Python Backend (Optional)
 
 Because SSK Studio runs a real Python 3.14 backend (`libzstd`, OpenCV, parallel chunked uploads, HTTP `Range 206` downloads, SHA-256 verification), deploy it as a Docker web service rather than static-only hosting:
 
