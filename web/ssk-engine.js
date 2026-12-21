@@ -121,18 +121,26 @@ function bytesToHex(b) {
   return s;
 }
 
-const SUBTLE_SAFE_LIMIT = 256 * 1024 * 1024; // Never pass >256 MB in one SubtleCrypto.digest call
+const SUBTLE_SAFE_LIMIT = 16 * 1024 * 1024; // 16 MB cap — safe on every browser/WebView on Earth
 
 export async function sha256Single(data) {
-  if (globalThis.crypto?.subtle && data.length <= SUBTLE_SAFE_LIMIT) {
-    const digest = await crypto.subtle.digest("SHA-256", data);
-    return new Uint8Array(digest);
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  if (bytes.byteLength > SUBTLE_SAFE_LIMIT) {
+    return await merkleSha256Large(bytes, 8 * 1024 * 1024);
   }
-  // Streaming-safe fallback for huge buffers or insecure origins
-  if (data.length > SUBTLE_SAFE_LIMIT) {
-    return await merkleSha256Large(data);
+  if (globalThis.crypto?.subtle) {
+    try {
+      // Pass a tightly bounded copy/view (never expose a huge backing ArrayBuffer!)
+      const view = (bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength)
+        ? bytes
+        : bytes.slice();
+      const digest = await crypto.subtle.digest("SHA-256", view);
+      return new Uint8Array(digest);
+    } catch {
+      return sha256PureJs(bytes);
+    }
   }
-  return sha256PureJs(data);
+  return sha256PureJs(bytes);
 }
 
 export async function computeMerkleRoot(digests) {
@@ -153,7 +161,7 @@ export async function computeMerkleRoot(digests) {
   return level[0];
 }
 
-async function merkleSha256Large(data, sliceSize = 32 * 1024 * 1024) {
+async function merkleSha256Large(data, sliceSize = 8 * 1024 * 1024) {
   const digests = [];
   for (let off = 0; off < data.length; off += sliceSize) {
     const sub = data.subarray(off, Math.min(data.length, off + sliceSize));
@@ -1576,7 +1584,7 @@ export async function optimizeArchival(data, filename = "input.bin", profile = "
         chunks.push({ chunkIndex: 0, streamId: 0, chunkFlags: CHUNK_KEYFRAME, codecId: cid, transformChainId: chainId, transformParam: r.param, rawSize: data.length, payload: pay, ptsMs: 0 });
       }
       const ssk = writeSskBytes({
-        flags: FLAG_ARCHIVAL_MODE,
+        flags: FLAG_ARCHIVAL_MODE | (data.length > SUBTLE_SAFE_LIMIT ? FLAG_MERKLE_SHA256 : 0),
         profile: profileCode,
         originalSize: data.length,
         originalSha256: origSha,
