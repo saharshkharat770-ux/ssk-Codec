@@ -15,6 +15,7 @@ import {
   generateSampleBinary,
   generateSampleFrames,
   inspectSskBytes,
+  inspectSskFileSlice,
   invertTransform,
   optimizeArchival,
   optimizeRawFrames,
@@ -23,6 +24,7 @@ import {
   saveBytesDirectly,
   sha256Hex,
   shannonH0,
+  streamEncodeFileInBrowser,
 } from "./ssk-engine.js";
 
 const state = {
@@ -185,12 +187,44 @@ fileInput.addEventListener("change", () => { if (fileInput.files?.length) enqueu
 ["dragleave", "drop"].forEach((ev) => vault.addEventListener(ev, (e) => { e.preventDefault(); vault.classList.remove("dragover"); }));
 vault.addEventListener("drop", (e) => { if (e.dataTransfer?.files?.length) enqueueFiles(e.dataTransfer.files); });
 
+const STREAM_MODE_THRESHOLD = 64 * 1024 * 1024; // Files > 64 MB stream directly to disk (handles 200 GB+!)
+
 async function enqueueFiles(fileList) {
-  for (const file of Array.from(fileList)) {
+  const files = Array.from(fileList);
+  for (const file of files) {
+    const useStreaming = state.uploadMode === "archival" && file.size > STREAM_MODE_THRESHOLD;
+    let writable = null;
+    let outName = `${file.name.replace(/\.[^/.]+$/, "") || file.name}.ssk`;
+
+    if (useStreaming) {
+      if (typeof window.showSaveFilePicker !== "function") {
+        const failJob = {
+          id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          name: file.name, size: file.size, mode: "archival_stream", profile: state.profile,
+          status: "failed", pct: 0, speedMbps: 0,
+          phase: "Files > 64 MB require Chrome or Edge (File System Access API) to stream directly to disk without crashing browser RAM, or use python cli.py encode --stream.",
+          result: null, error: "showSaveFilePicker unavailable",
+        };
+        state.transfers.unshift(failJob);
+        renderTransfers();
+        continue;
+      }
+      // Call showSaveFilePicker IMMEDIATELY inside the user gesture so browser never blocks it!
+      try {
+        const handle = await window.showSaveFilePicker({ suggestedName: outName });
+        writable = await handle.createWritable();
+        outName = handle.name || outName;
+      } catch (err) {
+        if (err.name === "AbortError") continue;
+        throw err;
+      }
+    }
+
     const job = {
       id: `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      name: file.name, size: file.size, mode: state.uploadMode, profile: state.profile,
-      status: "processing", pct: 0, speedMbps: 0, phase: "Reading file directly in browser…", result: null, error: null,
+      name: file.name, size: file.size, mode: useStreaming ? "archival_stream" : state.uploadMode, profile: state.profile,
+      status: "processing", pct: 0, speedMbps: 0, phase: useStreaming ? "Streaming chunks directly to disk…" : "Reading file directly in browser…",
+      result: null, error: null, cancelled: false,
     };
     state.transfers.unshift(job);
     renderTransfers();
@@ -199,7 +233,19 @@ async function enqueueFiles(fileList) {
       const t0 = performance.now();
       try {
         let res;
-        if (job.mode === "raw_frames") {
+        if (useStreaming) {
+          res = await streamEncodeFileInBrowser(file, writable, job.profile, {
+            isCancelled: () => job.cancelled,
+            onProgress: (p) => {
+              job.pct = p.pct;
+              job.speedMbps = p.speedMbps;
+              const eta = p.etaSec < 60 ? `${Math.ceil(p.etaSec)}s` : `${Math.floor(p.etaSec / 60)}m ${Math.ceil(p.etaSec % 60)}s`;
+              job.phase = `Chunk ${p.chunkIndex}/${p.totalChunks} · ${fmtBytes(p.bytesRead)} / ${fmtBytes(p.totalBytes)} · H₀=${p.h0.toFixed(2)} · ETA ${eta} · ${p.deflateChunks}Δ/${p.rawChunks}R`;
+              renderTransfers();
+            },
+          });
+          res.output_filename = outName;
+        } else if (job.mode === "raw_frames") {
           job.phase = "Decoding video frames via HTML5 <video>/<canvas>…"; renderTransfers();
           const { frames, w, h, fps, previews } = await extractVideoFramesInBrowser(file, 12, 256);
           job.pct = 45; job.phase = "Optimizing SSK-APT Spatial + Solid-GOP…"; renderTransfers();
@@ -207,32 +253,24 @@ async function enqueueFiles(fileList) {
           res.frame_previews = previews;
           if (frames.length >= 2) res.temporal_diff_preview = buildDiffPreview(frames[0], frames[1], w, h);
         } else {
-          // Stream-read File into Uint8Array with live progress feedback
-          const reader = file.stream().getReader();
-          const chunks = []; let read = 0;
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            chunks.push(value); read += value.byteLength;
-            const dt = Math.max(0.01, (performance.now() - t0) / 1000);
-            job.pct = Math.min(60, (read / Math.max(1, file.size)) * 60);
-            job.speedMbps = (read / 1e6) / dt;
-            job.phase = `Streaming locally: ${fmtBytes(read)} / ${fmtBytes(file.size)}`;
-            renderTransfers();
-          }
-          const buf = new Uint8Array(read);
-          let off = 0; for (const c of chunks) { buf.set(c, off); off += c.length; }
-          job.pct = 75; job.phase = `Running SSK ${job.profile.toUpperCase()} optimizer & SHA-256 verify…`; renderTransfers();
+          // <= 64 MB archival: read via File.slice() cleanly, run full multi-algorithm optimizer
+          const ab = await file.arrayBuffer();
+          const buf = new Uint8Array(ab);
+          job.pct = 45; job.phase = `Running SSK ${job.profile.toUpperCase()} optimizer & SHA-256 verify…`; renderTransfers();
           res = await optimizeArchival(buf, file.name, job.profile);
         }
         job.status = "completed"; job.pct = 100;
         job.speedMbps = (file.size / 1e6) / Math.max(0.001, (performance.now() - t0) / 1000);
-        job.phase = res.strict_smaller_accepted ? `Verified · saved ${res.winner.saving_pct.toFixed(2)}%` : "Verified lossless · refused ≥ original";
+        job.phase = res.strict_smaller_accepted
+          ? `Verified · saved ${res.winner.saving_pct.toFixed(2)}%${res.saved_directly_to_disk ? " (saved to disk)" : ""}`
+          : `Verified lossless · refused ≥ original${res.saved_directly_to_disk ? " (saved to disk)" : ""}`;
         job.result = res;
         state.activeJob = res;
         renderResults(res);
       } catch (err) {
-        job.status = "failed"; job.error = err.message; job.phase = err.message;
+        job.status = job.cancelled ? "cancelled" : "failed";
+        job.error = err.message;
+        job.phase = err.message;
       }
       renderTransfers();
     })();
@@ -259,7 +297,8 @@ function renderTransfers() {
         <div><div class="tx-name">${esc(t.name)}</div><div class="tx-sub">${esc(t.phase)} · ${esc(t.mode)} · ${esc(t.profile)}</div></div>
         <div style="display:flex;gap:8px;align-items:center">
           <span class="badge ${cls}">${esc(t.status)}</span>
-          ${t.result ? `<button class="btn emerald sm" data-vjob="${t.id}">View</button><button class="btn gold sm" data-djob="${t.id}">Save .ssk</button>` : ""}
+          ${t.status === "processing" && t.mode === "archival_stream" ? `<button class="btn danger sm" data-cjob="${t.id}">Cancel</button>` : ""}
+          ${t.result ? `<button class="btn emerald sm" data-vjob="${t.id}">View</button>${t.result.ssk_bytes ? `<button class="btn gold sm" data-djob="${t.id}">Save .ssk</button>` : `<span class="badge gold">SAVED TO DISK</span>`}` : ""}
         </div>
       </div>
       <div class="tx-bar-wrap"><div class="tx-bar-fill ${t.status === "completed" ? "done" : ""}" style="width:${t.pct.toFixed(1)}%"></div></div>
@@ -277,6 +316,10 @@ function renderTransfers() {
   inlineList.innerHTML = state.transfers.slice(0, 3).map(card).join("");
   fullList.innerHTML = state.transfers.map(card).join("");
   const bind = (root) => {
+    root.querySelectorAll("[data-cjob]").forEach((b) => b.onclick = () => {
+      const tx = state.transfers.find((x) => x.id === b.dataset.cjob);
+      if (tx) { tx.cancelled = true; tx.phase = "Cancelling after current chunk…"; renderTransfers(); }
+    });
     root.querySelectorAll("[data-vjob]").forEach((b) => b.onclick = () => {
       const tx = state.transfers.find((x) => x.id === b.dataset.vjob);
       if (tx?.result) { state.activeJob = tx.result; renderResults(tx.result); switchView("studio"); }
@@ -376,19 +419,29 @@ function renderResults(data) {
 
   const dlSsk = document.getElementById("downloadSskBtn");
   const dlDec = document.getElementById("downloadDecodedBtn");
-  dlSsk.textContent = accepted ? "Save .ssk to Disk" : "Save .ssk (Larger)";
-  dlSsk.onclick = () => data.ssk_bytes && saveWithProgress(data.ssk_bytes, data.output_filename);
-  dlDec.onclick = () => data.decoded_bytes && saveWithProgress(data.decoded_bytes, data.filename);
-
-  document.getElementById("corruptTestBtn").onclick = () => {
-    const d = corruptTestBytes(data.ssk_bytes, "payload");
-    const el = document.getElementById("corruptResult");
-    el.classList.remove("hidden");
-    el.innerHTML = `<div class="verdict ${d.corruption_detected ? "accepted" : "rejected"}" style="margin:0"><div>
-      <div class="verdict-title">${d.corruption_detected ? "PASS · 1-BIT CORRUPTION DETECTED & REJECTED" : "ALERT · NOT DETECTED"}</div>
-      <div class="verdict-msg mono" style="font-size:12px">Flipped 1 bit at offset ${esc(d.flipped_offset)} (${esc(d.before_hex)} → ${esc(d.after_hex)}) · "${esc(d.error_reported)}"</div>
-    </div></div>`;
-  };
+  const corruptBtn = document.getElementById("corruptTestBtn");
+  if (data.saved_directly_to_disk) {
+    dlSsk.textContent = "Saved Directly to Disk";
+    dlSsk.disabled = true;
+    dlDec.classList.add("hidden");
+    corruptBtn.classList.add("hidden");
+  } else {
+    dlSsk.disabled = false;
+    dlDec.classList.remove("hidden");
+    corruptBtn.classList.remove("hidden");
+    dlSsk.textContent = accepted ? "Save .ssk to Disk" : "Save .ssk (Larger)";
+    dlSsk.onclick = () => data.ssk_bytes && saveWithProgress(data.ssk_bytes, data.output_filename);
+    dlDec.onclick = () => data.decoded_bytes && saveWithProgress(data.decoded_bytes, data.filename);
+    corruptBtn.onclick = () => {
+      const d = corruptTestBytes(data.ssk_bytes, "payload");
+      const el = document.getElementById("corruptResult");
+      el.classList.remove("hidden");
+      el.innerHTML = `<div class="verdict ${d.corruption_detected ? "accepted" : "rejected"}" style="margin:0"><div>
+        <div class="verdict-title">${d.corruption_detected ? "PASS · 1-BIT CORRUPTION DETECTED & REJECTED" : "ALERT · NOT DETECTED"}</div>
+        <div class="verdict-msg mono" style="font-size:12px">Flipped 1 bit at offset ${esc(d.flipped_offset)} (${esc(d.before_hex)} → ${esc(d.after_hex)}) · "${esc(d.error_reported)}"</div>
+      </div></div>`;
+    };
+  }
   document.getElementById("openInspectorBtn").onclick = () => switchView("inspector");
 
   document.getElementById("kpiGrid").innerHTML = `
@@ -574,10 +627,15 @@ document.getElementById("inspectFileInput").addEventListener("change", async (e)
   const file = e.target.files?.[0];
   if (!file) return;
   try {
-    const buf = new Uint8Array(await file.arrayBuffer());
-    const ins = inspectSskBytes(buf);
-    const decoded = ins.mode === "archival" ? await decodeSskArchival(buf) : null;
-    renderInspector(ins, { ssk_bytes: buf, output_filename: file.name, decoded_bytes: decoded, filename: file.name.replace(/\.ssk$/i, "") });
+    if (file.size > STREAM_MODE_THRESHOLD) {
+      const ins = await inspectSskFileSlice(file);
+      renderInspector(ins, { filename: file.name.replace(/\.ssk$/i, "") });
+    } else {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const ins = inspectSskBytes(buf);
+      const decoded = ins.mode === "archival" ? await decodeSskArchival(buf) : null;
+      renderInspector(ins, { ssk_bytes: buf, output_filename: file.name, decoded_bytes: decoded, filename: file.name.replace(/\.ssk$/i, "") });
+    }
   } catch (err) {
     document.getElementById("inspectorContent").innerHTML = `<div class="verdict rejected"><div><div class="verdict-title">INVALID OR CORRUPTED .SSK CONTAINER</div><div class="verdict-msg mono">${esc(err.message)}</div></div></div>`;
   }
