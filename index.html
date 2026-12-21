@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SSK — Absolute Lossless Video Format &amp; Extreme-Speed Studio</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#studio" id="brandHomeLink">
+        <svg class="brand-svg" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="sskGold" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#E6CCA0"/>
+              <stop offset="100%" stop-color="#A6854B"/>
+            </linearGradient>
+          </defs>
+          <rect x="2" y="2" width="60" height="60" rx="14" fill="#0B0D12" stroke="url(#sskGold)" stroke-width="2"/>
+          <path d="M32 12L50 32L32 52L14 32L32 12Z" stroke="url(#sskGold)" stroke-width="2.2"/>
+          <path d="M32 21L41 32L32 43L23 32L32 21Z" fill="url(#sskGold)" fill-opacity="0.16" stroke="#EDF0F5" stroke-width="1.2"/>
+          <circle cx="32" cy="32" r="3" fill="#E6CCA0"/>
+        </svg>
+        <div class="brand-wordmark">
+          <span class="brand-title">SSK</span>
+          <span class="brand-caption">LOSSLESS CODEC · v1.0</span>
+        </div>
+      </a>
+
+      <nav class="nav-tabs" aria-label="Primary Navigation">
+        <button class="nav-tab active" data-view="studio">Studio</button>
+        <button class="nav-tab" data-view="transfers">Transfers</button>
+        <button class="nav-tab" data-view="mathlab">Math Lab</button>
+        <button class="nav-tab" data-view="inspector">Inspector</button>
+        <button class="nav-tab" data-view="benchmarks">Benchmarks</button>
+        <button class="nav-tab" data-view="spec">Architecture</button>
+      </nav>
+
+      <div class="telemetry-pill" id="engineStatusPill">
+        <span class="dot-pulse"></span>
+        <span>INITIALIZING…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Live Hardware & Storage Telemetry Strip -->
+    <div class="sys-strip">
+      <div class="sys-metric"><span class="sys-k">CPU Load</span><span class="sys-v" id="sysCpu">—</span></div>
+      <div class="sys-metric"><span class="sys-k">Memory</span><span class="sys-v" id="sysRam">—</span></div>
+      <div class="sys-metric"><span class="sys-k">SSD Available</span><span class="sys-v" id="sysDisk" style="color:var(--gold-bright)">—</span></div>
+      <div class="sys-metric"><span class="sys-k">Upload Policy</span><span class="sys-v" style="color:var(--emerald)">Uncapped</span></div>
+      <div class="sys-metric"><span class="sys-k">Transfer Layer</span><span class="sys-v" style="color:#c4bdfa">Range 206 · SHA</span></div>
+    </div>
+
+    <!-- ══════════ VIEW 1: STUDIO (LUXURY HERO + UPLOAD + RESULTS) ══════════ -->
+    <section class="view active" id="view-studio">
+      <div class="hero-shell">
+        <canvas class="hero-canvas" id="heroCanvas" aria-hidden="true"></canvas>
+        <div class="hero-content">
+          <div>
+            <div class="eyebrow-row">
+              <span class="badge gold">FORMAT .SSK v1.0</span>
+              <span class="badge emerald">ABSOLUTE ZERO LOSS</span>
+              <span class="badge violet">PARALLEL MULTI-GB ENGINE</span>
+            </div>
+            <h1>Lossless compression, engineered to the single bit.</h1>
+            <p class="hero-sub">
+              Every uploaded file streams directly from your browser in verified parallel chunks —
+              with zero arbitrary file-size limits, adaptive concurrency, resume across refreshes,
+              and mathematical SHA-256 reconstruction proof.
+            </p>
+            <div class="pillar-row">
+              <div>
+                <div class="pillar-num">01 / INTEGRITY</div>
+                <div class="pillar-title">Exact Reconstruction</div>
+                <div class="pillar-desc">Decode(Encode(x)) == x enforced by SHA-256 &amp; CRC32C</div>
+              </div>
+              <div>
+                <div class="pillar-num">02 / EFFICIENCY</div>
+                <div class="pillar-title">Minimum Verified Bytes</div>
+                <div class="pillar-desc">Multi-algorithm optimizer &amp; custom SSK range coders</div>
+              </div>
+              <div>
+                <div class="pillar-num">03 / VELOCITY</div>
+                <div class="pillar-title">Direct Chunk Streaming</div>
+                <div class="pillar-desc">Adaptive 2–64 MB slicing, auto-resume &amp; Range 206</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Centerpiece Luxury Upload Vault -->
+          <div class="vault" id="uploadVault">
+            <div class="vault-drop" id="vaultDrop">
+              <div class="vault-icon">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 16V4M12 4L7 9M12 4L17 9"/>
+                  <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+                </svg>
+              </div>
+              <div class="vault-title">Drop videos or archives to launch parallel transfer</div>
+              <div class="vault-meta">Multi-file queue · Resume-safe · Zero full-file RAM buffering</div>
+              <input type="file" id="fileInput" multiple class="hidden" />
+              <button class="btn gold" type="button" id="browseBtn">Select Files from Disk</button>
+              <div class="vault-formats">MP4 · MKV · AVI · MOV · WebM · WMV · FLV · TS · MXF · WAV · BMP · BIN · ANY</div>
+            </div>
+            <div class="vault-controls">
+              <div class="seg-group" id="profileGroup" aria-label="Optimization Profile">
+                <button class="seg-btn" data-profile="standard">Standard</button>
+                <button class="seg-btn active" data-profile="advanced">Advanced</button>
+                <button class="seg-btn" data-profile="maximum">Maximum</button>
+              </div>
+              <div class="seg-group" id="uploadModeGroup" aria-label="Encoding Mode">
+                <button class="seg-btn active" data-mode="archival">Archival Exact</button>
+                <button class="seg-btn" data-mode="raw_frames">Video Frames</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interrupted Sessions Recovery Banner -->
+      <div id="resumeBanner" class="panel hidden" style="border-color:var(--gold-border)"></div>
+
+      <!-- Active Parallel Transfer Summary (inline when uploading) -->
+      <div id="inlineTransferPanel" class="panel hidden">
+        <div class="panel-header">
+          <div>
+            <h2>Active Transfer Queue</h2>
+            <div class="panel-sub">Real wire bytes, per-chunk SHA-256 verification, and adaptive concurrency control.</div>
+          </div>
+          <button class="btn sm" id="viewAllTransfersBtn">Open Full Transfer Console</button>
+        </div>
+        <div id="inlineTransferList"></div>
+      </div>
+
+      <!-- Deterministic Live Test Fixtures -->
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Verified Test Fixtures</h2>
+            <div class="panel-sub">Run the live SSK engine immediately across video planes, structured binary streams, and an incompressible CSPRNG entropy control.</div>
+          </div>
+          <span class="badge gold">100% LIVE MEASUREMENTS</span>
+        </div>
+        <div class="sample-grid" id="sampleGrid"></div>
+      </div>
+
+      <div class="loading-bar" id="workbenchLoading">
+        <div class="spinner"></div>
+        <span id="workbenchLoadingText">Optimizing candidates &amp; verifying SHA-256 reconstruction…</span>
+      </div>
+
+      <!-- Download Streaming Progress Banner -->
+      <div id="dlProgressPanel" class="panel hidden" style="border-color:var(--violet-border)">
+        <div class="tx-top">
+          <div>
+            <div class="tx-name" id="dlName">Streaming download…</div>
+            <div class="tx-sub" id="dlMeta">—</div>
+          </div>
+          <span class="badge violet" id="dlMethod">FS Access</span>
+        </div>
+        <div class="tx-bar-wrap"><div class="tx-bar-fill" id="dlBar" style="width:0%"></div></div>
+      </div>
+
+      <!-- Results Experience -->
+      <div id="resultsWrap" class="hidden">
+        <div id="compareHero" class="compare-hero"></div>
+
+        <div id="verdictBanner" class="verdict accepted">
+          <div>
+            <div class="verdict-title" id="verdictTitle">ACCEPTED · ZERO-LOSS VERIFIED</div>
+            <div class="verdict-msg" id="verdictMsg"></div>
+          </div>
+          <div class="verdict-actions">
+            <button class="btn gold" id="downloadSskBtn" type="button">Stream Download .ssk</button>
+            <button class="btn" id="downloadDecodedBtn" type="button">Stream Decoded Original</button>
+            <button class="btn danger" id="corruptTestBtn" type="button">Flip 1 Bit (Verify Guard)</button>
+            <button class="btn" id="openInspectorBtn" type="button">Inspect Binary</button>
+          </div>
+        </div>
+
+        <div id="corruptResult" class="hidden" style="margin-bottom:16px"></div>
+
+        <div class="kpi-grid" id="kpiGrid"></div>
+
+        <div class="panel hidden" id="stageTelemetryPanel" style="padding:14px 18px">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px">
+            <h3 style="margin:0">Turbo Pipeline Stage Telemetry</h3>
+            <span class="badge gold" id="stageWorkerBadge">—</span>
+          </div>
+          <div class="tx-metrics" id="stageMetricsGrid" style="grid-template-columns:repeat(5,minmax(0,1fr))"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Evaluated Candidate Portfolio</h2>
+              <div class="panel-sub mono" id="candMeta"></div>
+            </div>
+            <span class="badge">Total .ssk bytes incl. all framing</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Candidate Recipe</th>
+                  <th>Transform</th>
+                  <th>Codec</th>
+                  <th>Total .ssk</th>
+                  <th>Overhead</th>
+                  <th>Ratio</th>
+                  <th>Saved</th>
+                  <th style="min-width:120px">Relative Size</th>
+                  <th>Enc / Dec</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="candidatesBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel hidden" id="framePreviewPanel">
+          <div class="panel-header">
+            <h2>Exact Frame Reconstruction &amp; Temporal Residual</h2>
+            <span class="badge emerald">MAX PIXEL ERROR: 0</span>
+          </div>
+          <div class="frame-strip" id="frameStrip"></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="panel" style="margin-bottom:0">
+            <div class="panel-header">
+              <h2>Information-Theoretic Analysis</h2>
+              <span class="badge violet" id="analysisClass">—</span>
+            </div>
+            <div class="grid-3" id="entropyStats" style="margin-bottom:14px"></div>
+            <h3>Chunk Shannon H₀ Profile (bits/byte)</h3>
+            <div class="chart-box"><svg id="chunkEntropySvg" viewBox="0 0 460 140"></svg></div>
+            <h3 style="margin-top:12px">Byte Distribution (0x00 .. 0xFF)</h3>
+            <div class="chart-box"><svg id="histogramSvg" viewBox="0 0 460 140"></svg></div>
+          </div>
+
+          <div class="panel" style="margin-bottom:0">
+            <div class="panel-header">
+              <h2>Mandatory Zero-Loss Verification Gate</h2>
+              <span class="badge emerald" id="verifyBadge">—</span>
+            </div>
+            <div class="verify-list" id="verifyList"></div>
+            <div class="sha-box" id="shaBox"></div>
+            <h3 style="margin-top:14px">Lag Autocorrelation / Delta Gain (Lags 1..32)</h3>
+            <div class="chart-box"><svg id="autocorrSvg" viewBox="0 0 460 140"></svg></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════════ VIEW 2: EXTREME-SPEED TRANSFER CONSOLE ══════════ -->
+    <section class="view" id="view-transfers">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Extreme-Speed Transfer Console</h2>
+            <div class="panel-sub">No artificial file-size caps · Adaptive 2–64 MB multipart slicing · Dynamic 1–8× concurrency · Pause, Resume, Retry &amp; Refresh Recovery.</div>
+          </div>
+          <button class="btn gold" id="transferAddFilesBtn" type="button">Add Files to Queue</button>
+        </div>
+
+        <div class="kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+          <div class="kpi"><div class="kpi-label">Active Uploads</div><div class="kpi-value" id="txAggActive">0</div><div class="kpi-sub">parallel sessions</div></div>
+          <div class="kpi"><div class="kpi-label">Aggregate Wire Speed</div><div class="kpi-value" style="color:var(--gold-bright)" id="txAggSpeed">0.00 MB/s</div><div class="kpi-sub">measured live</div></div>
+          <div class="kpi"><div class="kpi-label">Download API</div><div class="kpi-value" style="font-size:14px;color:var(--emerald)" id="txFsSupport">—</div><div class="kpi-sub">streaming write mode</div></div>
+          <div class="kpi"><div class="kpi-label">Saved Sessions</div><div class="kpi-value" id="txSavedCount">0</div><div class="kpi-sub">resume across refresh</div></div>
+        </div>
+
+        <div id="fullTransferList">
+          <div class="kpi" style="text-align:center;padding:34px;color:var(--mist)">
+            No active or recent transfers yet. Drop any file on the <strong>Studio</strong> vault or click <strong>Add Files to Queue</strong> above to launch parallel chunked streaming.
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Transfer &amp; Storage Security Architecture</h2>
+            <div class="panel-sub">Verified local streaming capabilities vs cloud production deployment targets.</div>
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="kpi"><div class="kpi-label">Chunk Integrity</div><div class="kpi-value" style="font-size:14px;color:var(--emerald)">SHA-256 / Chunk</div><div class="kpi-sub">WebCrypto client → server check</div></div>
+          <div class="kpi"><div class="kpi-label">Session Auth</div><div class="kpi-value" style="font-size:14px;color:var(--gold-bright)">HMAC-SHA256</div><div class="kpi-sub">Scoped upload &amp; download tokens</div></div>
+          <div class="kpi"><div class="kpi-label">Server Memory Model</div><div class="kpi-value" style="font-size:14px;color:#c4bdfa">Constant RAM</div><div class="kpi-sub">&gt;64 MB uses streaming codec</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════════ VIEW 3: MATH LAB ══════════ -->
+    <section class="view" id="view-mathlab">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>SSK Custom Mathematics &amp; Transform Lab</h2>
+            <div class="panel-sub">Live reversibility proofs comparing Shannon H₀ before/after transforms and measuring exact bytes across SSK's integer range coders &amp; standard codecs.</div>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <button class="btn sm" data-math-preset="preset_sine">16-bit Sine Signal</button>
+          <button class="btn sm" data-math-preset="preset_log">JSON Telemetry</button>
+          <button class="btn sm" data-math-preset="preset_random">CSPRNG Control</button>
+          <select id="mathTransformSelect" aria-label="Transform">
+            <option value="delta1">Delta-1 (modular mod 256)</option>
+            <option value="delta2">Delta-2 (stride 2B)</option>
+            <option value="delta4">Delta-4 (stride 4B)</option>
+            <option value="delta_o2">Delta-O2 (second-order)</option>
+            <option value="shuffle2">ByteShuffle-2 (LSB/MSB)</option>
+            <option value="shuffle4">ByteShuffle-4 (32-bit lanes)</option>
+            <option value="bitplane">BitPlane Transpose (8 planes)</option>
+            <option value="rle0">RLE0 (escape zero-run)</option>
+            <option value="bwt_mtf_rle0">BWT + MTF + RLE0</option>
+            <option value="none">None (identity)</option>
+          </select>
+          <button class="btn gold sm" id="runMathBtn">Run Transform &amp; Verify</button>
+        </div>
+
+        <textarea id="mathInput" spellcheck="false">{"codec":"SSK","ver":"1.0","zero_loss":true,"pred":"MED","crc":"CRC32C","msg":"Repeat structure makes Markov and BWT models shine!"}
+{"codec":"SSK","ver":"1.0","zero_loss":true,"pred":"MED","crc":"CRC32C","msg":"Repeat structure makes Markov and BWT models shine!"}
+{"codec":"SSK","ver":"1.0","zero_loss":true,"pred":"MED","crc":"CRC32C","msg":"Repeat structure makes Markov and BWT models shine!"}
+{"codec":"SSK","ver":"1.0","zero_loss":true,"pred":"MED","crc":"CRC32C","msg":"Repeat structure makes Markov and BWT models shine!"}</textarea>
+
+        <div id="mathResults" style="margin-top:16px"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <h3>Exact Lossless YCoCg-R Color Lifting</h3>
+          <pre class="code-block">Forward (100% bijective):
+  Co = R - B               ∈ [-255, 255]  (co_lo + 1-bit sign plane)
+  t  = B + (Co &gt;&gt; 1)       ∈ [0, 255]
+  Cg = G - t               ∈ [-255, 255]  (cg_lo + 1-bit sign plane)
+  Y  = t + (Cg &gt;&gt; 1)       ∈ [0, 255]
+
+Inverse:
+  t = Y - (Cg &gt;&gt; 1),  G = Cg + t,  B = t - (Co &gt;&gt; 1),  R = B + Co</pre>
+        </div>
+        <div class="panel">
+          <h3>SSK-CM2 Integer Context-Mixing Range Coder</h3>
+          <pre class="code-block">P_mix(s) = ((w0·P0(s) + w1·P1(s|x_{t-1}) + w2·P2(s|x_{t-2},x_{t-1})) &gt;&gt; 4) + 1
+State: 32-bit carryless Subbotin coder (TOP=2²⁴, BOT=2¹⁶)
+Invariant: Zero floating-point math → bit-exact across platforms.</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════════ VIEW 4: BINARY INSPECTOR ══════════ -->
+    <section class="view" id="view-inspector">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>.ssk v1.0 Binary Container &amp; Hex Inspector</h2>
+            <div class="panel-sub">Verify Castagnoli CRC-32C across headers, payloads, random-access index &amp; SHA-256 footer.</div>
+          </div>
+          <div>
+            <input type="file" id="inspectFileInput" accept=".ssk" class="hidden" />
+            <button class="btn gold" id="uploadSskBtn" type="button">Inspect Local .ssk File…</button>
+          </div>
+        </div>
+        <div id="inspectorContent">
+          <p style="color:var(--mist)">Run any fixture or upload in <strong>Studio</strong>, or select an existing <span class="mono">.ssk</span> file above.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════════ VIEW 5: BENCHMARKS ══════════ -->
+    <section class="view" id="view-benchmarks">
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Live Comparative Benchmark Suite</h2>
+            <div class="panel-sub">Measured live on this CPU — zero fabricated numbers. SSK sizes include full <span class="mono">.ssk v1.0</span> overhead.</div>
+          </div>
+          <div class="toolbar" style="margin:0">
+            <select id="benchProfileSelect" aria-label="Benchmark profile">
+              <option value="standard">Standard Profile</option>
+              <option value="advanced">Advanced Profile</option>
+              <option value="maximum">Maximum Profile</option>
+            </select>
+            <button class="btn gold" id="runBenchBtn" type="button">Run Live Suite</button>
+          </div>
+        </div>
+        <div class="loading-bar" id="benchLoading">
+          <div class="spinner"></div>
+          <span>Executing live benchmarks &amp; SHA-256 verification across all 7 workloads…</span>
+        </div>
+        <div id="benchNote" class="note-banner hidden"></div>
+        <div id="benchContent"></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div>
+            <h2>Turbo Multi-Size Streaming Throughput Benchmark</h2>
+            <div class="panel-sub">Real parallel chunked read → compress → CRC-32/SHA-256 → write → decode → verify across 10 MB, 50 MB &amp; 100 MB (mixed compressible + high-entropy payload).</div>
+          </div>
+          <button class="btn gold" id="runTurboBenchBtn" type="button">Run 10 / 50 / 100 MB Turbo Test</button>
+        </div>
+        <div class="loading-bar" id="turboLoading">
+          <div class="spinner"></div>
+          <span>Running live 10 / 50 / 100 MB parallel streaming throughput benchmark…</span>
+        </div>
+        <div id="turboContent">
+          <p style="color:var(--mist);font-size:12.5px;margin:0">Click <strong>Run 10 / 50 / 100 MB Turbo Test</strong> to measure exact sustained MB/s on your CPU &amp; SSD (temporary files are deleted immediately).</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════════ VIEW 6: ARCHITECTURE & VLC ══════════ -->
+    <section class="view" id="view-spec">
+      <div class="panel" id="hardwarePanel">
+        <div class="panel-header">
+          <div>
+            <h2>Detected Hardware &amp; Acceleration Profile</h2>
+            <div class="panel-sub">Live CPU, SIMD ISA, RAM, SSD &amp; GPU probe used by SSK's adaptive worker planner.</div>
+          </div>
+          <span class="badge gold" id="hwSimdBadge">—</span>
+        </div>
+        <div id="hardwareGrid" class="kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <h2>Host Runtime Capability Matrix</h2>
+          <div class="panel-sub" style="margin-bottom:12px">Honest audit of active local engines vs external cloud/native toolchains.</div>
+          <div id="systemMatrix"></div>
+        </div>
+        <div class="panel">
+          <h2>Codec Portfolio Status</h2>
+          <div class="panel-sub" style="margin-bottom:12px">Every algorithm actively evaluated by SSK's optimizer.</div>
+          <div id="codecMatrix"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>.ssk v1.0 Binary Specification (Little-Endian)</h2>
+        <div class="table-wrap" style="margin-top:12px">
+          <table>
+            <thead><tr><th>Section</th><th>Magic</th><th>Size</th><th>Role</th><th>Integrity</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Superblock</strong></td><td class="mono">SSK\x01</td><td class="mono">64 B</td><td>Version, flags, profile, counts, original size, SSIX/SSMD/SSDC offsets</td><td class="mono">CRC32C</td></tr>
+              <tr><td><strong>Stream Table</strong></td><td class="mono">SSST</td><td class="mono">8+N+4 B</td><td>JSON descriptors: codec, resolution, fps, bit depth, channels</td><td class="mono">CRC32C</td></tr>
+              <tr><td><strong>Shared Dict</strong></td><td class="mono">SSDC</td><td class="mono">Optional</td><td>Trained shared Zstd dictionary for multi-chunk streams</td><td class="mono">CRC32C</td></tr>
+              <tr><td><strong>Chunk Stream</strong></td><td class="mono">SSCK</td><td class="mono">32 B + N</td><td>Keyframe, Dedup, Temporal Δ, Solid-GOP, 2-stage transform chain, PTS</td><td class="mono">CRC32C (hdr+data)</td></tr>
+              <tr><td><strong>Seek Index</strong></td><td class="mono">SSIX</td><td class="mono">12+20·M B</td><td>O(log M) random-access keyframe lookup table</td><td class="mono">CRC32C</td></tr>
+              <tr><td><strong>Metadata</strong></td><td class="mono">SSMD</td><td class="mono">9+M+4 B</td><td>Compact JSON manifest (Zstd only when strictly smaller)</td><td class="mono">CRC32C</td></tr>
+              <tr><td><strong>Footer</strong></td><td class="mono">SSKE</td><td class="mono">48 B</td><td>Original 256-bit SHA-256 + exact total file size</td><td class="mono">CRC32C</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <h2>VLC Media Player &amp; Cloud Transfer Notes</h2>
+          <div class="note-banner">
+            Reference C VLC demuxer (<span class="mono">integrations/vlc_demux_ssk.c</span>) requires GCC/Clang + VLC Plugin SDK (not installed locally). HTTP/3 QUIC, S3/R2 presigned direct-to-storage URLs, and CDN edge delivery are documented cloud targets in <span class="mono">docs/TRANSFER_ARCHITECTURE.md</span>.
+          </div>
+          <svg viewBox="0 0 600 120" style="width:100%;height:auto;background:#050608;border:1px solid var(--line);border-radius:8px">
+            <rect x="16" y="30" width="110" height="58" rx="8" fill="#10131a" stroke="#c9a96e" stroke-width="1.2"/>
+            <text x="71" y="56" text-anchor="middle" fill="#edf0f5" font-family="monospace" font-size="11.5" font-weight="700">.ssk File</text>
+            <text x="71" y="73" text-anchor="middle" fill="#a0a8b8" font-family="monospace" font-size="9.5">SSIX / SSCK</text>
+            <line x1="126" y1="59" x2="162" y2="59" stroke="#c9a96e" stroke-width="1.4"/>
+            <polygon points="162,59 154,54 154,64" fill="#c9a96e"/>
+            <rect x="164" y="22" width="146" height="74" rx="8" fill="#10131a" stroke="#8b7ef0" stroke-width="1.2"/>
+            <text x="237" y="48" text-anchor="middle" fill="#edf0f5" font-family="monospace" font-size="11" font-weight="700">vlc_demux_ssk.c</text>
+            <text x="237" y="65" text-anchor="middle" fill="#a0a8b8" font-family="monospace" font-size="9">CRC32C (hdr+payload)</text>
+            <text x="237" y="80" text-anchor="middle" fill="#c4bdfa" font-family="monospace" font-size="9">O(log N) PTS Seek</text>
+            <line x1="310" y1="59" x2="346" y2="59" stroke="#8b7ef0" stroke-width="1.4"/>
+            <polygon points="346,59 338,54 338,64" fill="#8b7ef0"/>
+            <rect x="348" y="30" width="118" height="58" rx="8" fill="#10131a" stroke="#22c58b" stroke-width="1.2"/>
+            <text x="407" y="55" text-anchor="middle" fill="#edf0f5" font-family="monospace" font-size="11" font-weight="700">Inv + Decode</text>
+            <text x="407" y="72" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="9">YCoCg-R / Zstd</text>
+            <line x1="466" y1="59" x2="498" y2="59" stroke="#22c58b" stroke-width="1.4"/>
+            <polygon points="498,59 490,54 490,64" fill="#22c58b"/>
+            <rect x="500" y="30" width="84" height="58" rx="8" fill="#10131a" stroke="#e6cca0" stroke-width="1.2"/>
+            <text x="542" y="56" text-anchor="middle" fill="#edf0f5" font-family="monospace" font-size="11" font-weight="700">VLC vout</text>
+            <text x="542" y="73" text-anchor="middle" fill="#e6cca0" font-family="monospace" font-size="9">BGR24 / PCM</text>
+          </svg>
+        </div>
+
+        <div class="panel">
+          <h2>CLI &amp; Multi-GB Streaming Reference</h2>
+          <pre class="code-block"># Exhaustive archival encode (strict S_SSK &lt; S_orig gate)
+python cli.py encode input.avi out.ssk --profile maximum
+
+# Bounded-RAM streaming encode with checkpoint/resume
+python cli.py encode huge.mkv out.ssk --stream --chunk-mb 8
+
+# Decode &amp; SHA-256 verify exact original reconstruction
+python cli.py decode out.ssk restored.avi
+
+# Inspect binary container &amp; verify all CRC32Cs
+python cli.py inspect out.ssk</pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span><strong style="color:var(--gold-bright);letter-spacing:0.14em">SSK</strong> · Absolute Lossless Video Format &amp; Extreme-Speed Transfer Studio</span>
+    <span class="mono">Operational guarantee: exact Decode(Encode(x)) == x · best verified output within configured profile.</span>
+  </footer>
+
+  <script type="module" src="/assets/app.js"></script>
+</body>
+</html>
